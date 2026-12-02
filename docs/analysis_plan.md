@@ -2875,3 +2875,45 @@ setting were re-run too. This is also stated in the deposit's README.
 (`17_fulldata`, GPU server's CPU) is still not recorded anywhere. The revision
 will say so, and that their re-execution on AMD EPYC 7B12 reproduced all 80
 runs bit for bit.
+
+---
+
+## Record of 26 November 2026 — first submission declined; manuscript to be revised (no runs; no analysis changed)
+
+**Decision.** On 25 November 2026, IEEE Access declined the manuscript
+submitted on 21 November (Access-2026-61088) at prescreening, before peer
+review. The letter gives no specific reason and does not allow resubmission to
+that journal.
+
+**Checks made after the decision.**
+- All 60 references of the submitted manuscript were checked and exist, with
+  the titles and authors cited. Two need small updates: Freinberger and Moser
+  (arXiv:2601.04732, whose current version has a new subtitle) and Cassé et al.
+  (version date).
+- No result, number or analysis was found to be wrong.
+
+**What follows.**
+- The manuscript is being revised under the new title *Tracing the Small-Data
+  Gain of a Variational Quantum Head in Medical Image Classification*. The
+  revision changes presentation only: a shorter main text, the procedural
+  record moved to an appendix or supplement, and the corrections listed in the
+  revision brief.
+- No analysis, result, test family, tier or decision rule changes.
+- No new run is planned. Any new run needs a new amendment, written and
+  committed before it runs.
+- The revised manuscript goes to one journal at a time. A neutral preprint is
+  planned for arXiv.
+
+**Corrections to the submitted text, carried into the revision** (none
+changes a number or a verdict):
+- the test suite at submission had 77 tests, not 66;
+- Amendment 21's prediction P2 failed (59 circuit runs exceeded the clipping
+  norm), and this will be reported;
+- the processor of the original full-data runs is not recorded; their
+  re-execution on AMD EPYC 7B12 reproduced all 80 runs bit for bit;
+- arXiv:2611.10544 (Bhalgami et al.) will be cited.
+
+**Tags.** The tag `submitted-2026-11-21` (commit `ca5e12d`) marks the code on
+21 November 2026. At that commit `paper/main.tex` is still an older draft. The
+manuscript source as submitted was added at `e0aed52` (tag `zenodo-data-v1.0`)
+and is unchanged since. No tag is moved.

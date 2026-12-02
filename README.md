@@ -1,12 +1,10 @@
-<h1 align="center">Where Does a Variational Quantum Head's Advantage Come From?</h1>
-<h3 align="center">A Controlled Study of Medical Image Classification Under Data Scarcity</h3>
+<h1 align="center">Tracing the Small-Data Gain of a Variational Quantum Head<br>in Medical Image Classification</h1>
 
 <p align="center">
 Anish Felix Mathias · Susham P S · Rajashree Shettar · Badarinath Kamasetty
 </p>
 
 <p align="center">
-<img alt="IEEE Access: under review" src="https://img.shields.io/badge/IEEE%20Access-under%20review-00629B">
 <a href="https://doi.org/10.5281/zenodo.24465986"><img alt="Data DOI" src="https://zenodo.org/badge/DOI/10.5281/zenodo.24465986.svg"></a>
 <a href="LICENSE"><img alt="Code licence: MIT" src="https://img.shields.io/badge/code-MIT-green"></a>
 <img alt="Python 3.10" src="https://img.shields.io/badge/python-3.10-blue">
@@ -29,9 +27,10 @@ classical **sine–cosine model** of the 81 functions the circuit can compute.
 **In short:** the VQC head does win, slightly, at 5 images per class. But the
 win needs the projection in front of it to be trained with it, the circuit never
 beats the classical model of its own function, and small classical heads show
-the same "small beats large" pattern. The gain looks like **regularisation by a
-small head, not quantum computation**. The results give no evidence of quantum
-advantage.
+the same "small beats large" pattern. The gain is **consistent with
+regularisation by a small head trained with its projection**, a reading that rests
+on exploratory checks (a direct test was inconclusive). The results give no
+evidence of quantum advantage.
 
 > **What this is not.** The circuits have 4 to 16 qubits and run on a
 > classical simulator. The trained head computes an ordinary sine–cosine
@@ -103,7 +102,9 @@ An 8-parameter classical head led a 72-parameter one at the smallest sizes.
 A 24-parameter re-uploading circuit led a 2,500-parameter fit of its own
 function class at 5 and 10 images per class, and fell behind at 100. Both leads
 shrank or reversed as data grew. This is the pattern expected of
-regularisation, and it is not specific to the circuit. *(Exploratory.)*
+regularisation, and it is not specific to the circuit. *(Exploratory. The
+prespecified test of this explanation was inconclusive: neither established
+nor excluded.)*
 
 ### 5. Under noise, every small head fails the same way
 
@@ -347,7 +348,7 @@ docs/
   CLAIMS_LEDGER.md              the status of every claim in the paper
   MATH_VERIFICATION.md          derivations
   MASTER_RESEARCH_DOCUMENT.md, STATE.md, AUDIT_REPORT.md, HYPOTHESES.md
-paper/                          the manuscript as submitted, figures, tables
+paper/                          manuscript source (version of 21 Nov 2026), figures, tables
 logs/                           console output of every run and analysis
 results/analysis/               small analysis outputs (JSON)
 artifacts/                      not in git: data, features, run records, predictions
@@ -386,15 +387,13 @@ cu118 wheels were needed for the training server's driver.
 
 ## Citation
 
-The article is under review at IEEE Access. Until it is published, please cite:
+The manuscript is in preparation. Until it is published, please cite:
 
 ```bibtex
-@article{mathias2026vqchead,
-  title   = {Where Does a Variational Quantum Head's Advantage Come From?
-             A Controlled Study of Medical Image Classification Under Data Scarcity},
+@unpublished{mathias2026vqchead,
+  title   = {Tracing the Small-Data Gain of a Variational Quantum Head in Medical Image Classification},
   author  = {Mathias, Anish Felix and {P S}, Susham and Shettar, Rajashree and Kamasetty, Badarinath},
-  journal = {IEEE Access},
-  note    = {Submitted, under review},
+  note    = {Manuscript in preparation},
   year    = {2026}
 }
 

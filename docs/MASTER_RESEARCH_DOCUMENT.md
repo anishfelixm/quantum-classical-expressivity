@@ -6,10 +6,11 @@
 all run and recorded). Supersedes v3.0 (26 August), whose thesis ("the
 advantage is an artifact"; "no parameter-efficiency advantage") was written
 before the confirmatory run and is contradicted by it.
-**Target venue:** IEEE Access. **Status:** submitted on 21 November 2026,
-under review. Experiments finished and frozen. The submitted source is in
-`paper/`; the repository state at submission is the tag
-`submitted-2026-11-21`.
+**Status (26 November 2026):** experiments finished and frozen. The manuscript
+is being revised as *Tracing the Small-Data Gain of a Variational Quantum Head in Medical Image Classification*; see the Records of 21 and 26 November 2026 at the
+end of `docs/analysis_plan.md`. The manuscript source of 21 November is in
+`paper/` (added at `e0aed52`); the tag `submitted-2026-11-21` marks the code on
+that day.
 
 See `docs/CLAIMS_LEDGER.md` for the status of every manuscript claim.
 

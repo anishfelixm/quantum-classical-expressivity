@@ -1,6 +1,6 @@
 # Project State
 
-**Updated:** 24 November 2026. This is the handoff document.
+**Updated:** 26 November 2026. This is the handoff document.
 
 Read `docs/MASTER_RESEARCH_DOCUMENT.md` first. Then read:
 - `docs/analysis_plan.md`: binding; the amendments, with records at the end;
@@ -12,8 +12,12 @@ Read `docs/MASTER_RESEARCH_DOCUMENT.md` first. Then read:
 
 ## Status
 
-**Submitted to IEEE Access on 21 November 2026. Under review.** The repository
-state at submission is the tag `submitted-2026-11-21` (commit `ca5e12d`).
+**Manuscript in revision** as *Tracing the Small-Data Gain of a Variational Quantum Head in Medical Image Classification*. The first
+submission (21 November 2026) was declined at prescreening on 25 November,
+without review and without comments (Record of 26 November 2026 in the plan).
+The tag `submitted-2026-11-21` (commit `ca5e12d`) marks the code on
+21 November; the manuscript source of that day is in `paper/`, added at
+`e0aed52`.
 
 **Data deposit published on 24 November 2026:** Zenodo,
 DOI [10.5281/zenodo.24465986](https://doi.org/10.5281/zenodo.24465986)
@@ -36,9 +40,10 @@ run needs a new amendment, written and committed before it runs.
 
 ## Next
 
-1. **Reviews.** Answer them from the records. Any new run needs a new
-   amendment first.
-2. **Revision of the manuscript** (with the answers to the reviews):
+1. **Revised manuscript** (writing chat; brief in the project,
+   `claude/HANDOVER_tmlr_rewrite_2026-11-26.md`): a neutral preprint version
+   for arXiv first, then one version per journal, submitted one journal at a
+   time. Any new run needs a new amendment first. The revision includes:
    - put the DOI into Data and Code Availability;
    - cite arXiv:2611.10544 (Bhalgami *et al.*), read on 22 November 2026:
      related, not pre-empting;
@@ -48,6 +53,7 @@ run needs a new amendment, written and committed before it runs.
      server's CPU, whose model is not recorded; their Colab re-execution ran on
      AMD EPYC 7B12;
    - widen the statement on AI assistance.
+2. **Reviews**, when they come: answer them from the records.
 3. **After acceptance:** add the article DOI to `CITATION.cff`, `README.md` and
    the Zenodo record ("is supplement to"), and tag the accepted version.
 
@@ -56,7 +62,7 @@ run needs a new amendment, written and committed before it runs.
 | What | Where |
 |---|---|
 | Code, docs, logs, small analysis outputs | GitHub, `feature/journal-expansion` (the default branch) |
-| Manuscript as submitted | `paper/` |
+| Manuscript source of 21 November 2026 | `paper/` |
 | Run logs | `logs/` (see `logs/README.md`); GPU job logs in the Zenodo deposit |
 | Analysis outputs of Amendments 26–32 | `results/analysis/` |
 | Run records, predictions, step norms, weights, caches (GPU and CPU) | Zenodo, 10.5281/zenodo.24465986; also the backups of 10 and 21 October and Google Drive `QML-backup-run/` |

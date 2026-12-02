@@ -1,12 +1,16 @@
 # Manuscript
 
-*Where Does a Variational Quantum Head's Advantage Come From? A Controlled Study
-of Medical Image Classification Under Data Scarcity.*
 Anish Felix Mathias, Susham P S, Rajashree Shettar and Badarinath Kamasetty.
-Submitted to IEEE Access on 21 November 2026; under review.
 
-This folder holds the LaTeX source **as submitted**. The repository state at
-submission is the tag `submitted-2026-11-21`.
+This folder holds the LaTeX source of the manuscript as it stood on
+21 November 2026, under its earlier title *Where Does a Variational Quantum
+Head's Advantage Come From? A Controlled Study of Medical Image Classification
+Under Data Scarcity*. A revised version, *Tracing the Small-Data Gain of a Variational Quantum Head in Medical Image Classification*, is in preparation and will
+replace it here.
+
+This source was added to the repository at commit `e0aed52` (tag
+`zenodo-data-v1.0`). The tag `submitted-2026-11-21` marks the code on
+21 November 2026; at that tag, `paper/main.tex` is still an older draft.
 
 ## Building the PDF
 
@@ -15,18 +19,18 @@ cd paper
 pdflatex main.tex && pdflatex main.tex
 ```
 
-`ieeeaccess.cls`, `IEEEtran.cls` and the logo images are the IEEE Access
-template files. The references are inside `main.tex` (no `.bib` file).
+`ieeeaccess.cls`, `IEEEtran.cls` and the logo images are the journal template
+files used for this version. The references are inside `main.tex` (no `.bib` file).
 
 The four author photographs used in the biographies are not published here.
 To compile, either place any images named `photo_anish.jpg`, `photo_susham.jpg`,
 `photo_shettar.jpg` and `photo_kamasetty.jpg` in this folder, or delete the
 `[{\includegraphics...}]` option from the four `IEEEbiography` blocks.
 
-The Data and Code Availability section reads `[Zenodo DOI]`, as submitted. The
-data deposit was published on 24 November 2026 as
-[10.5281/zenodo.24465986](https://doi.org/10.5281/zenodo.24465986). The DOI
-goes into the revised manuscript; the source here stays as submitted.
+The Data and Code Availability section reads `[Zenodo DOI]`. The data deposit
+was published on 24 November 2026 as
+[10.5281/zenodo.24465986](https://doi.org/10.5281/zenodo.24465986); the DOI
+goes into the revised manuscript.
 
 ## Figures
 
