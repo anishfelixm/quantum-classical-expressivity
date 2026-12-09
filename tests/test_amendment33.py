@@ -129,9 +129,15 @@ def test_default_circuit_is_entangled():
 def test_bounded_head_output_in_open_unit_interval():
     m = _build("matched_bounded")
     with torch.no_grad():
-        m.head.scale.fill_(50.0)                 # push hard: still bounded
+        # At the initial scale the outputs lie strictly inside (-1, 1).
+        r = m.head(torch.randn(256, 4))
+        assert r.abs().max() < 1.0
+        # Pushed hard, they never leave [-1, 1]. (tanh is bounded by 1; in float32
+        # it rounds to exactly 1.0 for arguments above about 9, so the strict
+        # bound is checked at the initial scale only. Found on Colab, 9 Dec 2026.)
+        m.head.scale.fill_(50.0)
         r = m.head(torch.randn(256, 4) * 3)
-    assert r.abs().max() < 1.0
+        assert r.abs().max() <= 1.0
 
 
 def test_sine_head_formula():
