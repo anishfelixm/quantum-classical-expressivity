@@ -2917,3 +2917,376 @@ changes a number or a verdict):
 21 November 2026. At that commit `paper/main.tex` is still an older draft. The
 manuscript source as submitted was added at `e0aed52` (tag `zenodo-data-v1.0`)
 and is unchanged since. No tag is moved.
+
+---
+
+## Amendment 33 — written 9 December 2026, before any code or run. What explains the gain, and how general it is.
+
+**Approved by Anish on 9 December 2026, before any code for it was written. Committed alone, before the code.**
+
+**Status.** Exploratory, every part.
+- The 23 confirmatory tests, their verdicts and m = 23 are unchanged.
+- Nothing already reported is re-run, replaced or re-ranked.
+- Each new result is reported beside the original it bears on, with its own correction.
+- The 28-pixel study stays the primary result.
+
+**Why.** The manuscript (arXiv v1) leaves these questions open.
+1. **The explanation is untested.** The paper calls the VQC head's gain at n = 5 "consistent with regularisation by a small head trained with its projection", and says this is not established (H-S5 inconclusive; follow-up p_adj = 0.074). No run has given the classical heads the regularisation the circuit might get for free.
+2. **A second explanation fits the published numbers too.** The sine–cosine model computes the same 81 functions as the circuit and leads the matched head at n = 5 by about +0.024 on CPU (from Section 8.3 of `RESULTS.md`: +0.0155 and −0.0082; read off reported numbers, post hoc). So the gain may come from the **trigonometric feature map** on the four learned coordinates, which a GELU head lacks, and not from regularisation. The two explanations predict different things (§8).
+3. **Whether training the circuit matters is untested.** Chen et al. (arXiv:2611.10801) found a circuit held at its initialisation, θ ∼ 0.1·N(0, I) (the same draw our VQC starts from), equivalent to the trained one in a finance task.
+4. **There is only one backbone, on 28 × 28 images upsampled to 224.**
+5. **Two explanations in the paper are untested:**
+   - the shifted decision threshold under sensor noise;
+   - the absence of duplicates across splits.
+
+**Ground rule.** The paper's wording about the cause of the gain follows the outcome table in §8 and nothing else.
+
+### 1. Rules common to every part
+
+- **Seeds and cells:**
+  - 40 `CONFIRMATORY_SEEDS`;
+  - the four datasets;
+  - n ∈ {5, 10, 20, 50, 100};
+  - d = 4, L = 2;
+  - with the squash (the primary setting).
+- **Training settings:** 100 epochs, patience 30, checkpoint on validation AUC, clipping at 20. All as in Table 3, unless a part says otherwise.
+- **Tuning** uses the 5 `TUNING_SEEDS` (90001–90005), which never overlap the confirmatory seeds. No test metric is read during tuning.
+- **Grid edges.** If a selected value lies on the edge of its grid, the grid is extended by one point in that direction, with the same seeds, before the main runs (Amendment 3a's rule).
+- **Statistics:**
+  - the engine of `14_exploratory_table.py`, unchanged;
+  - nested paired bootstrap, B = 2000;
+  - runs paired on (dataset, n, seed), with test labels checked equal;
+  - Benjamini–Hochberg within each analysis over its five n (m = 5) unless stated;
+  - slopes are descriptive;
+  - the 0.01 AUC practical-significance threshold of §5 of this plan applies throughout.
+- **Per-dataset and leave-one-out.** The main study's gain is carried by BloodMNIST (without it, +0.0041 [−0.0071, +0.0155]). So every R and E analysis also reports:
+  - per-dataset rows (descriptive);
+  - the pooled contrast without BloodMNIST, as a stated sensitivity.
+
+  Neither changes a criterion.
+- **Device pairing.**
+  - Every contrast pairs arms trained on the same device type.
+  - Parts at 28 px run on Colab CPU (AMD EPYC 7B12). Their baselines are the existing CPU runs:
+    - `quantum_vqc`, squashed, from `31_entangling_range`;
+    - `matched_param_fullrank`, squashed, from `32_squash`;
+    - `fourier_rff`, squashed, from `39_fourier_cpu`.
+  - Each 224-px setting runs all its arms, baselines included, on one device type. That device type is recorded.
+  - Every notebook stops at its device cell unless the processor is the one named for its part (Amendment 30's rule).
+- **Re-execution:**
+  - every new run is re-executed on its own device type (`replay.py --clip 20`), and must be identical;
+  - every run in which clipping acted is re-executed without it (`--clip inf`) and must pass the step-level prefix check;
+  - every analysis is reported recorded and unclipped.
+- **New history keys.** Every new run saves `train_loss` and `train_auc` per epoch. The training loop already computes them; `01` did not save them.
+  - They are optional keys: no earlier record changes.
+  - Optional axes enter the shard key only when they differ from the default (`wd`, `dropout`, `fpen`, `frozen_circuit`, `nocnot`, `head_act`, `backbone`, `imgsize`). So every earlier run keeps its name.
+- **Gates before any long run:**
+  1. all tests pass, including the new ones;
+  2. parity: `quantum_vqc`, `matched_param_fullrank`, `low_rank(rank=2)`, the no-CNOT VQC, the frozen-circuit VQC (24, none trainable) and the R4 and R5 heads each report 24 head parameters at d = 4;
+  3. two cells, then `04_statistical_analysis.py` with no `SEED-LEVEL FALLBACK IN USE`;
+  4. a timed pilot of each new arm type on **PathMNIST n = 100**.
+  - The time estimate (§11) is revised from that pilot only, never from BreastMNIST.
+
+### 2. R1 — how tightly each head fits its training images (no training)
+
+**What.** For `quantum_vqc`, `matched_param_fullrank` and `fourier_rff` in `01_frozen_tuned`:
+- rebuild each run from its saved weights (`R_01_frozen_tuned`, selected epoch: projection, head, classifier) and its cached features;
+- compute, at the selected checkpoint, in evaluation mode:
+  - train cross-entropy (unweighted; the n-shot sets are balanced);
+  - test cross-entropy;
+  - train AUC;
+  - test AUC.
+- **Check first:** each rebuilt run must reproduce its stored test probabilities to within 1e-6. If one does not, R1 stops and the mismatch is recorded.
+
+**Measures:**
+- **Loss gap** = test loss − train loss. This is the primary measure. The test-minus-train loss gap is the standard measure in recent QML regularisation claims.
+- **Train loss** on its own.
+- **AUC gap** = train AUC − test AUC. It is reported, but it is uninformative if train AUC sits at 1.0. **Rule, fixed now:** if train AUC is 1.0 in ≥ 90% of a cell's runs, the AUC gap is not interpreted for that cell. This is likely at n = 5, where every head can separate 10–18 training images.
+- **Seed variance.** For each test image, the variance across the 40 seeds of the predicted probability of its true class. Averaged over images.
+
+**Statistic.** VQC − matched, and VQC − sine–cosine, per n.
+- Losses: a seed-level paired bootstrap, B = 2000. The gap is a property of a run, so this is declared here as the planned statistic, not a fallback.
+- Seed variance: resampled over test images.
+
+**Predictions (the regularisation account):**
+- **R1-P1.** At n = 5 the VQC has a smaller loss gap than the matched head (interval below zero), and the difference shrinks as n grows.
+- **R1-P2.** At n = 5 the VQC's seed variance is lower than the matched head's (interval below zero).
+- **R1-P3.** At n = 5 the VQC's **train** loss is higher than the matched head's (interval above zero). A regulariser fits the training images less tightly.
+
+**The feature-map account predicts the opposite of R1-P3:** the VQC's train loss is no higher than the matched head's, because its features fit these coordinates better.
+
+**R1-P4 (descriptive, both accounts).** The sine–cosine model (324 parameters) has a larger loss gap than the VQC at n = 5. If it does not, while still matching the VQC's test AUC, "smallness" is not what protects the VQC.
+
+### 3. R2 — the heads with tuned regularisation
+
+**What.** Each arm gets the same regularisation grid. Each picks its own best setting, independently, **per n**, on the tuning seeds, by mean validation AUC over the four datasets.
+
+| Setting | Weight decay | Dropout on the 256 input features |
+|---|---|---|
+| default (the study's) | 1e-4 | none |
+| wd0 | 0 | none |
+| wd3 | 1e-3 | none |
+| wd2 | 1e-2 | none |
+| wd1 | 1e-1 | none |
+| do1 | 1e-4 | 0.1 |
+| do2 | 1e-4 | 0.25 |
+| do5 | 1e-4 | 0.5 |
+
+**Decided** (main chat, 9 December):
+- **Weight decay stays Adam's coupled L2, as in the main study,** so only the regularisation strength changes.
+  - Decoupled weight decay (AdamW) would change the optimiser too.
+  - Coupled L2 is not weak here. At large values the penalty dominates Adam's normalised step, and with about 100 updates at n = 5 a value of 1e-1 can pull weights strongly towards zero.
+  - The grid spans four orders of magnitude around the study's 1e-4, and the edge rule (§1) extends it to 1 if 1e-1 is selected.
+  - Recent QML work reports weight decay up to about 0.3 as tuned, and as the most influential setting (arXiv:2612.10250, AdamW). That supports a wide grid.
+- **Dropout sits before the projection, on the 256 features, not on the four latent coordinates** (plan §6.5).
+  - It is head-agnostic, so every arm gets the same options.
+  - The rates 0.1–0.5 are the usual range. The edge rule extends to 0.7 if 0.5 is selected.
+- **Selection is per n.** Regularisation needs differ with data size, and the tuning seeds keep the choice off the test data. This differs from the learning-rate rule (pooled over n) and is stated as such. At n = 5 each choice rests on 20 tuning runs per setting: possibly noisy, but blind to the test data.
+
+**Arms:** `quantum_vqc`, `matched_param_fullrank`, `fourier_rff`, each at its tuned learning rate (1e-2). The interaction of rate and regularisation is not tuned; this is a stated limitation.
+
+**Implementation requirements:**
+- weight decay applies to every trainable parameter (projection, head, classifier), as in the study;
+- dropout masks come from a generator seeded from the run seed, so the batch order and initialisation equal those of the default run. The batch order already uses its own generator (`01`, line 148).
+
+**Main runs.** For each arm and n whose selection is not `default`: 40 seeds × 4 datasets at the selected setting. Where `default` wins, the existing CPU runs are that arm's runs.
+
+**Analyses (m = 5 each):**
+- `reg_best_vs_best`: VQC at its best − matched at its best. *The fair contest.*
+- `reg_sufficiency`: matched at its best − matched at default.
+- `reg_vqc_gain`: VQC at its best − VQC at default.
+
+**Criterion "closes the gap"** (fixed now). The regularised matched head closes the gap at n = 5 only if both hold:
+- `reg_sufficiency` at n = 5 has a point estimate ≥ +0.0071 (half the original +0.0142) **and** an interval with lower bound > 0;
+- VQC at default − matched at its best, at n = 5, has a point estimate ≤ +0.005.
+
+The first condition stops "no detectable difference" from counting as a closed gap. A true improvement of the full +0.014 would be detectable at this sample size.
+
+**Predictions (regularisation account):**
+- **R2-P1.** The criterion is met.
+- **R2-P2.** `reg_best_vs_best` at n = 5 has a point estimate ≤ +0.005.
+- **R2-P3.** `reg_vqc_gain` at n = 5 is smaller than `reg_sufficiency` at n = 5.
+
+**The feature-map account predicts:** the criterion is not met. Regularising a GELU head cannot supply trigonometric features.
+
+### 4. R3 — the sine–cosine model, regularised
+
+**What.**
+- `fourier_rff` gets the R2 grid.
+- **Plus** a frequency-weighted penalty added to the loss: λ · Σ_k ‖ω_k‖² · (‖W_cos,k‖² + ‖W_sin,k‖²). Here W are the weights from feature k to the four outputs, ‖ω_k‖² ∈ {1, 2, 3, 4}, and the bias is not penalised. This is the smoothness prior of Knitter et al. (arXiv:2610.00841).
+- **Decided:** λ ∈ {1e-4, 1e-3, 1e-2, 1e-1}, at default weight decay.
+  - At typical weights (about 0.1–1, 80 features × 4 outputs), the penalty at 1e-4 is negligible against a cross-entropy of about 0.7, and at 1e-1 it is of the same order.
+  - The edge rule extends the grid to 1.
+- Selection is per n on the tuning seeds, over all 12 settings (8 + 4).
+
+**Analyses:**
+- `fourier_reg_vs_vqc`: sine–cosine at its best − VQC at default, per n;
+- `fourier_reg_gain`: sine–cosine at its best − sine–cosine at default.
+
+**Criterion.** The function class plus regularisation reproduces the circuit's small-data result if both hold:
+- `fourier_reg_gain` at n = 5 has its lower bound > 0;
+- `fourier_reg_vs_vqc` at n = 5 has a point estimate ≥ 0.
+
+**Prediction R3-P1.** The criterion is met.
+
+**Basis.** The circuit is a restricted way of choosing coefficients in this same 81-function space (Eq. 4). If its edge is regularisation, a regularised direct fit over the same space should have it too.
+
+### 5. R4 — bounded matched head
+
+**What.**
+- A new arm, `matched_bounded`: r = tanh( GELU(A z̃ + a) ⊙ s ).
+- It has the same 24 parameters as the matched head, and its outputs lie in (−1, 1), like the circuit's ⟨X⟩.
+- Bounded parameter-matched heads have been used as controls before (Hardtanh, in the published version of arXiv:2603.16973).
+- Its learning rate is tuned with the study's rule (`09` grid, tuning seeds, n ∈ {5, 20, 100}, pooled). It uses the default regularisation.
+
+**Analyses.**
+- `bounded_matched_gain`: bounded − matched (both default), per n.
+- `vqc_vs_bounded`: VQC − bounded matched.
+
+**Criterion.** As R2, with `bounded_matched_gain` in place of `reg_sufficiency`.
+
+**Prediction R4-P1.** The criterion is **not** met.
+
+**Basis.** The shared classifier can rescale any bounded output (Section 4.8), and the sensitivity measure found the trained VQC more sensitive than the matched head, not less.
+
+### 6. R5 — a periodic matched head (new; the feature-map test)
+
+**What.**
+- A new arm, `matched_sine`: r = sin(A z̃ + a) ⊙ s.
+- It has the same 24 parameters and the same structure as the matched head, with only GELU replaced by a sine.
+- Its outputs are periodic in the inputs, as the circuit's are, but it is not restricted to the circuit's 81 frequencies.
+- Its learning rate is tuned with the study's rule. It uses the default regularisation.
+
+**Analyses:**
+- `sine_vs_matched`: sine − GELU matched, per n;
+- `vqc_vs_sine`: VQC − sine matched.
+
+**Prediction R5-P1 (feature-map account).** `sine_vs_matched` at n = 5 is positive (interval above zero).
+
+**The regularisation account predicts** no difference, because the sine head is no smaller or more bounded in its parameters than the GELU head (its output bound is ±|s|, not fixed).
+
+**Why it is fair.** Same parameter count, same projection, same tuning rule. Only the nonlinearity differs.
+
+### 7. E4 and E3 — the circuit itself
+
+**E4. Is training the circuit needed?**
+- `quantum_vqc_frozen`: the VQC with its 24 angles fixed at their initial draw, θ ∼ 0.1·N(0, I) with the run seed. This is the same freezing as Chen et al.
+- Only the projection and the classifier train.
+- Its learning rate is tuned with the study's rule.
+- A test checks that the angles are unchanged after training.
+- **Analysis:** `trained_vs_frozen_circuit`: VQC − frozen-circuit VQC, per n.
+- **Criterion (equivalence).** The two are called equivalent at an n only if the 95% interval lies inside ±0.01. That is the practical threshold of §5 of this plan, declared before the study ran.
+- **Prediction E4-P1.** Equivalent at n = 5.
+- **Prediction E4-P2.** At n = 100 the trained VQC is ahead, with the interval above zero.
+- **Limitation.** A near-identity initialisation makes the frozen circuit a fixed map close to the CNOT network. A circuit frozen at random angles is a different control and is not run.
+
+**E3. The circuit without entanglement.**
+- `quantum_vqc_nocnot`: the VQC with every CNOT removed. Same encoding, same Rot gates, same 24 parameters, same initialisation.
+- Each output depends only on its own coordinate, ⟨X_i⟩ ∈ span{1, cos z̃_i, sin z̃_i}. A test checks this numerically, as for Eq. (4).
+- Its learning rate is tuned with the study's rule.
+- **Analyses:**
+  - `nocnot_vs_vqc`: no-CNOT − VQC;
+  - `nocnot_vs_matched`: no-CNOT − matched.
+- **Predictions:**
+  - **E3-P1.** `nocnot_vs_vqc` at n = 5 is not negative: the interval includes zero or lies above it. Bowles et al. and Siraj B et al. found removing entanglement did not hurt.
+  - **E3-P2.** `nocnot_vs_vqc` at n = 100 is negative, with the interval below zero.
+  - **E3-P3.** `nocnot_vs_matched` at n = 5 is positive.
+
+  Both accounts predict E3-P3, so it does not separate them. It shows whether entanglement is needed for any of the gain.
+
+### 8. Outcome table (fixed now): what the paper says in each case
+
+There are three groups of evidence:
+- **(i)** R1-P1 or R1-P3 holds: the VQC fits its training images less tightly or overfits less.
+- **(ii)** At least one of the R2, R3 or R4 criteria is met: regularisation reproduces the gain.
+- **(iii)** R5-P1 holds: periodic features alone help the matched head.
+
+| (i) | (ii) | (iii) | The paper says (all exploratory) |
+|---|---|---|---|
+| yes | yes | no | "The gain is explained by regularisation: it is reproduced by regularising the classical heads, and the VQC fits its training images less tightly." |
+| no | no | yes | "The gain comes from the trigonometric feature map, not from regularisation: a 24-parameter classical head with periodic features shows it, and tuned regularisation does not reproduce it." |
+| yes | yes | yes | "Both regularisation and the periodic feature map reproduce the gain. The study cannot separate them." |
+| yes | no | no | "The VQC overfits less, but none of the forms of regularisation tested reproduces the gain. The cause stays open." |
+| no | yes | no | "Tuned regularisation lifts the classical head to the VQC's level, but the VQC does not fit less tightly. The gain is closed by regularisation; its mechanism in the circuit is not shown." |
+| no | no | no | "Neither regularisation nor periodic features, as tested, explains the gain. The cause stays open." |
+| other | | | Reported as it stands, with no wording stronger than the weakest row it touches. |
+
+- **E4 is reported on its own:**
+  - equivalent → "training the 24 angles is not needed; the learned projection does the work";
+  - trained ahead → "training the circuit contributes".
+- **E3 is reported on its own** (entanglement).
+- **Under no outcome does the paper claim quantum advantage.** The circuit's output is classical either way (Eq. 4).
+
+### 9. Generality: E1, E2 (and E5) at native 224 × 224
+
+| Setting | Images | Backbone and features | Projection |
+|---|---|---|---|
+| **E1** | native 224 (MedMNIST+, `medmnist` 3.0.2, `size=224`) | ResNet-18 ImageNet, cut after the third stage, average-pooled, 256 features | Linear(256, 4) |
+| **E2** | native 224 | ViT-B/16, torchvision `IMAGENET1K_V1`, class token after the final layer norm, 768 features | Linear(768, 4) |
+| **E5** (optional; cut first) | native 224 | DenseNet-121 ImageNet, final pooled, 1,024 features | Linear(1024, 4) |
+
+- **Why these.** ResNet-18, DenseNet-121 and ViT-B/16 are among the networks benchmarked on MedMNIST+ by Doerrich et al. (Scientific Reports 2025), so our numbers sit next to a published reference. That benchmark also found that higher resolution does not consistently improve performance beyond a certain size, so a null at 224 is a plausible outcome, not a failure.
+- **Preprocessing.**
+  - Images are scaled to [0, 1], greyscale copied to three channels, and normalised with the ImageNet channel means and standard deviations.
+  - No resize or crop. The ViT's own transform resizes to 256 and crops to 224; native 224 is used instead, the same for every backbone. This is stated.
+  - The backbone is frozen and in evaluation mode. Features are computed once and cached.
+- **Arms** (E1, E2): `quantum_vqc`, `matched_param_fullrank`, `fourier_rff`, and `quantum_vqc` + `matched_param_fullrank` with the frozen PCA projection. E5 has the first three only.
+  - PCA is fitted per backbone on the whole training split, without labels (a fixed 10,002-image subsample for PathMNIST), as in Amendment 7.
+- **Learning rates.**
+  - The learned-projection arms are tuned again per setting with the study's rule.
+  - The frozen-PCA arms take the rate tuned for their learned-projection arm in the same setting. That is the rule of Amendment 16(a), where both arms ran at the learned-projection rate of 1e-2.
+- **Gate for E1: same images.** For each dataset and split:
+  - the 224 split sizes and label arrays must equal the 28-px ones;
+  - each 224 image, area-downsampled to 28 × 28, must correlate with its 28-px image at r > 0.95 (median over the split), and at r > 0.8 for every image.
+  - If the gate passes, E1 is paired with the main study: same images, same n-shot indices, same seeds. If it fails, E1 is reported as unpaired and the reason is recorded.
+- **Analyses per setting:**
+  - Δ(n) learned;
+  - Δ(n) frozen PCA;
+  - VQC − sine–cosine.
+- **Predictions:**
+  - **G-P1** (each of E1, E2). With the frozen PCA projection, VQC − matched at n = 5 is not positive (interval includes zero or lies below it). *Basis:* the strongest follow-up in the study (p_adj 0.002 and 0.005).
+  - **G-P2** (each). VQC − sine–cosine is negative at n = 50 and n = 100, with intervals below zero. *Basis:* the function-class result held in every version run.
+  - **G-P3** (each). With the learned projection, Δ(5) has a positive point estimate.
+    - **Decided: kept.** A prediction we expect may fail is still a prediction, and dropping it because it might fail would weaken the record.
+    - The main study shows the gain rests on one dataset and reverses at d = 8, so failure is plausible. A failure is reported with the same prominence: the gain is then specific to the 28-pixel setting.
+- **Outcome wording:**
+  - G-P3 holds in both settings → "the gain appears with native-resolution images and a transformer backbone";
+  - it holds in neither → "the gain is specific to the 28-pixel setting";
+  - mixed → stated per setting.
+  - **G-P1 failing** would be the most important generality result, because it would mean the dependence on a learned projection is setting-specific. It is reported in the abstract either way.
+- **Device.** Each setting, with its re-execution, runs entirely on one device type: Colab CPU, or the university GPUs if they become available.
+
+### 10. Checks without training
+
+**C1. Duplicates across splits.**
+- **Method:**
+  - exact duplicates (identical pixel arrays);
+  - near duplicates (64-bit perceptual hash, Hamming distance ≤ 4);
+  - across train, validation and test, for all four datasets, at 28 and at 224.
+- **Prediction C1-P1.** In every reported n-shot training subset, fewer than 1% of the test images have an exact or near duplicate among that subset's training images.
+- **If it fails,** the affected test images are listed. The primary contrast is recomputed without them, as an exploratory sensitivity.
+
+**C2. The threshold under sensor noise** (saved predictions of `03_robustness_v2`, binary datasets).
+- **Method.** For each run and σ:
+  - split the noisy test images into two halves at random, stratified, with a seed fixed now (20261209);
+  - choose the decision threshold that maximises macro-F1 on one half;
+  - measure F1 on the other half;
+  - compare with the threshold of 0.5 on the same half;
+  - recompute G (Eq. 6) with the re-chosen threshold.
+- **Prediction C2-P1.** Re-choosing the threshold reduces G by at least half for every head at every σ.
+- **If it holds,** "a shifted threshold" becomes a tested statement. **If it fails,** that explanation is withdrawn from the paper.
+- The multi-class datasets are not included: there is no single threshold to move. This is stated.
+
+### 11. Time and order
+
+**Basis.**
+- `logs/colab_exp31/pilot_estimate.txt`: about 100 VQC-type runs per session-hour on AMD EPYC 7B12, measured on PathMNIST.
+- Classical runs are assumed at about 2,000 per session-hour. To be checked in the pilot.
+- Re-execution doubles every count.
+
+| Part | VQC-type runs (before re-execution) | Classical runs | Session-hours (with re-execution) |
+|---|---|---|---|
+| R1, C1, C2 | – | – | < 3 (analysis) |
+| R2–R5 tuning | 800 | ~6,500 | ~23 |
+| R2–R5 main runs | ≤ 800 | ≤ 4,000 | ≤ 20 |
+| E4 (tuning 360 + 800) | 1,160 | – | ~23 |
+| E3 (tuning 360 + 800) | 1,160 | – | ~23 |
+| E1 (tuning 360 + VQC 800 + PCA-VQC 800) | 1,960 | ~3,500 | ~43 |
+| E2 (same) | 1,960 | ~3,500 | ~43 |
+| **Total without E5** | **≤ 7,840** | **~17,500** | **~180** |
+| E5 (optional) | 1,160 | ~1,500 | ~25 |
+
+- Unclipped re-runs come on top of this. They are mostly classical and cheap.
+
+**Compute and dates (Anish, 9 December 2026):**
+- 1–2 Colab sessions a day.
+- At about 12 hours per session, that is roughly 12–24 session-hours a day. The work therefore needs about 8–15 days of running, plus restarts and checks.
+- **Hard stop for runs: 17 January 2027.** This replaces 3 January, because Anish chose to move the AQT submission to early February rather than cut experiments early.
+- The v2 rewrite follows the runs; the submission is in early February.
+- The pilot on PathMNIST n = 100 revises the per-run times. If it shows the work cannot finish by 17 January, the cut order below applies, and the cut is recorded here with its date.
+
+**Priority, and the cut order if 17 January comes first:**
+1. R1, C1, C2 (no training);
+2. R2–R5;
+3. E4;
+4. E1;
+5. E2;
+6. E3;
+7. E5.
+
+**Cut first:** E5, then E3. If the re-execution can't finish, it is deferred, and the paper names exactly which runs were reproduced. Nothing is cut silently: every cut is recorded in this plan with its date.
+
+### 12. What each outcome means for the paper
+
+- **A new Results section, "What explains the gain?"**: R1–R5, E4 and E3, and the row of §8 that the results land on, stated plainly. The abstract, title and conclusion change wording only as §8 allows.
+- **A new Results section, "Generality"**: E1, E2 (E5), with the wording in §9.
+- C1 and C2 get one or two sentences each, in Methods and Results.
+- Every failed prediction is reported with the same prominence as a held one, and Table 17 grows accordingly.
+
+### References used in this amendment
+- Doerrich et al., *Rethinking model prototyping through the MedMNIST+ dataset collection*, Scientific Reports 15:7669 (2025); arXiv:2404.15786.
+- Bowles, Ahmed and Schuld, arXiv:2403.07059.
+- Chen et al., *Trained, Frozen, or Absent*, arXiv:2611.10801.
+- Siraj B et al., *Matched but Not Better*, arXiv:2611.05442.
+- Knitter et al., arXiv:2610.00841.
+- arXiv:2603.16973 (published version: a bounded, Hardtanh, parameter-matched head).
+- arXiv:2612.10250 (weight decay as the most influential tuned setting).
