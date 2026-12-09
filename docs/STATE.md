@@ -15,8 +15,13 @@
   feature dropout and the frequency penalty as keyed options of `src/01`;
   `src/18_regularisation_selection.py`; training curves saved with
   `--train-history`; `tests/test_amendment33.py`; `scripts/a33_stage1_colab.ipynb`.
-- **Nothing is running.** Next: the notebook's tests and PathMNIST pilot, then
-  the run cells sized from the pilot.
+- **Gates passed (9 December, Colab AMD EPYC 7B12):** 113 tests; pilot on
+  PathMNIST n = 100 / n = 5 for every new arm type (circuits about 200 / 30 s
+  per run, classical heads about 14 / 8 s); the statistics gate (4 runs
+  re-scored from stored predictions, difference 0). Stage 1 is estimated at
+  about 25 session-hours, about 50 with re-execution.
+- **Next:** `scripts/a33_runs_colab.ipynb`, roles A1 and A2 (tuning), S
+  (selection), B1 and B2 (main runs), L1-L3 (re-execution), M (unclipped).
 - **Namespaces:** `33_pilot` (never analysed), `40_reg_tuning`, `40_reg_quick`
   (never analysed), `41_reg_main`, `42_lr_new_arms`, `43_new_arms`; on Drive
   under `QML-backup-run/a33/`.

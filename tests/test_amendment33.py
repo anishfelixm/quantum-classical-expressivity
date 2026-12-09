@@ -259,9 +259,13 @@ def test_shard_keys_and_replay_inversion():
     assert args["input_dropout"] == 0.25
     assert args["freq_penalty"] == 1e-3
     assert args["train_history"] is True
+    assert args["save_predictions"] is False          # a tuning run: no predictions stored
+    rec_main = dict(rec, predictions_file="x.npz")
+    assert replay.call_args_01(rec_main)["save_predictions"] is True
     args0 = replay.call_args_01({"keys": dict(k0), "metrics": {}, "config": {}, "history": {}})
     assert args0["weight_decay"] is None and args0["input_dropout"] is None
     assert args0["freq_penalty"] is None and args0["train_history"] is False
+    assert args0["save_predictions"] is True          # every earlier 01 run stored them
 
 
 # ------------------------------------------------------------------ 6. smoke

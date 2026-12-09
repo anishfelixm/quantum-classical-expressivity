@@ -294,7 +294,11 @@ def call_args_01(rec):
                 n_layers=int(k["L"]) if "L" in k else None,
                 use_tanh=(not bool(int(k["notanh"]))) if "notanh" in k else True,
                 angle_scale=(_angle_scale(k["as"], c) if "as" in k else None),
-                save_predictions=True,
+                # Every earlier 01 namespace stored predictions. Amendment 33's
+                # tuning runs (40_reg_tuning; training curves saved, no
+                # predictions) did not, and their re-execution must not either.
+                save_predictions=not ("train_loss" in (rec.get("history") or {})
+                                      and "predictions_file" not in rec),
                 lr_head=float(k["lrh"]) if "lrh" in k else None,
                 lr_quantum=lrq,
                 bottleneck=k.get("bn"),
