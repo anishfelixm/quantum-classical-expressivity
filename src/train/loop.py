@@ -238,6 +238,13 @@ def train_model(model, train_loader, val_loader, test_loader, *,
             optimizer.zero_grad()
             logits = _forward(model, x, use_features)
             loss = criterion(logits, y)
+            ce = loss
+            # Amendment 33, R3: an explicit regulariser, if the model has one
+            # (BottleneckModel.extra_loss). None for every earlier model, so
+            # `loss` is then the cross-entropy object itself, as before.
+            extra = model.extra_loss() if hasattr(model, "extra_loss") else None
+            if extra is not None:
+                loss = ce + extra
             loss.backward()
 
             # Per-module norms FIRST: clip_grad_norm_ rescales in place, so
@@ -255,7 +262,9 @@ def train_model(model, train_loader, val_loader, test_loader, *,
                     qvars.append(gv["var"])
             optimizer.step()
 
-            run_loss += loss.item() * x.size(0)
+            # Cross-entropy only, so train_loss is comparable across arms whether
+            # or not a penalty was added (identical to loss when there is none).
+            run_loss += ce.item() * x.size(0)
             n += x.size(0)
             with torch.no_grad():
                 p = torch.softmax(logits, dim=1)

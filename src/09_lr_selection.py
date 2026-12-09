@@ -211,10 +211,20 @@ def choose_lr():
     return chosen, table
 
 
-def write_selection(chosen, table):
+def _arms_in(table):
+    """The arms to print: the four of the study first, in their order, then any
+    other arm tuned in this namespace (Amendment 33's new arms), sorted."""
+    return [a for a in ARMS if a in table] + sorted(a for a in table if a not in ARMS)
+
+
+def write_selection(chosen, table, path=None):
     """
     Persist the choice so 01 and 03 can consume it with --use-tuned-lr.
     Without this file that flag is inert and the sweep silently runs untuned.
+
+    path (Amendment 33): a namespace other than 09_lr_selection writes to its
+    own file, artifacts/lr_selection_<namespace>.json, so the reported
+    selection is never overwritten.
     """
     payload = {
         "selected": chosen,
@@ -225,13 +235,15 @@ def write_selection(chosen, table):
         "criterion": "mean validation AUC, aggregated over all tuning cells",
         "git_sha": config.git_sha(),
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "namespace": EXPERIMENT,
     }
-    with open(SELECTION_FILE, "w") as f:
+    path = path or SELECTION_FILE
+    with open(path, "w") as f:
         json.dump(payload, f, indent=2)
-    return SELECTION_FILE
+    return path
 
 
-def summarise(write=True):
+def summarise(write=True, path=None):
     rows = shards.load_all(EXPERIMENT)
     if not rows:
         print("No shards found.")
@@ -256,9 +268,7 @@ def summarise(write=True):
         print(f"NOTE: {missing} are in LR_GRID but have no runs on disk.")
     print(f"\n{'arm':26s} " + " ".join(f"{g:>9s}" for g in grid) + "   chosen")
     print("-" * (26 + 10 * len(grid) + 10))
-    for arm in ARMS:
-        if arm not in table:
-            continue
+    for arm in _arms_in(table):
         cells = [f"{table[arm][g]:9.4f}" if g in table[arm] else "        -"
                  for g in grid]
         star = f"{chosen[arm]:.0e}" if arm in chosen else "-"
@@ -274,7 +284,7 @@ def summarise(write=True):
         if r.get("val_auc") is not None:
             per.setdefault((k["arm"], str(k["regime"])), {}) \
                .setdefault(k["lr"], []).append(r["val_auc"])
-    for arm in ARMS:
+    for arm in _arms_in(table):
         line, bests = [], []
         for reg in TUNING_REGIMES:
             m = per.get((arm, str(reg)))
@@ -289,7 +299,7 @@ def summarise(write=True):
 
     # Gradient norms: the mechanism that motivated tuning in the first place.
     print("\n=== Mean pre-clip gradient norm at the chosen LR ===")
-    for arm in ARMS:
+    for arm in _arms_in(table):
         if arm not in chosen:
             continue
         tag = f"{chosen[arm]:.0e}"
@@ -315,7 +325,7 @@ def summarise(write=True):
         print(f"  {arm:26s} -> {lr:.0e}")
 
     if write and chosen:
-        path = write_selection(chosen, table)
+        path = write_selection(chosen, table, path)
         print(f"\nWritten to {path}")
         print("01 and 03 consume it with --use-tuned-lr. config.LR_HEAD and")
         print("config.LR_QUANTUM are deliberately NOT edited: shard keys record")
@@ -363,7 +373,11 @@ def main():
 
     if args.summary_only:
         if other_namespace:
-            print(f"{EXPERIMENT}: use scripts/analyse_lr_inherited.py for the summary.")
+            # Amendment 33: the same selection rule, written to this
+            # namespace's own file. Amendments 29-32 have their own analysis
+            # scripts (analyse_lr_inherited.py, analyse_amendment31/32.py).
+            summarise(write=True, path=os.path.join(
+                config.ARTIFACT_ROOT, f"lr_selection_{EXPERIMENT}.json"))
             return
         summarise(write=not args.no_write)
         return
@@ -397,7 +411,8 @@ def main():
                               f"ETA {eta:.1f}h", flush=True)
 
     if other_namespace:
-        print(f"\n{EXPERIMENT}: done. Summary: scripts/analyse_lr_inherited.py")
+        print(f"\n{EXPERIMENT}: done. Summary: this script with --summary-only "
+              f"--experiment {EXPERIMENT} (Amendments 29-32: their analysis scripts)")
         return
     summarise(write=not args.no_write)
 

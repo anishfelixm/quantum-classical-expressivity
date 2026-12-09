@@ -1,6 +1,28 @@
 # Project State
 
-**Updated:** 26 November 2026. This is the handoff document.
+**Updated:** 9 December 2026. This is the handoff document.
+
+## Now: Amendment 33 (exploratory), stage 1
+
+- **Branch:** `feature/journal-expansion-V2`. `feature/journal-expansion` stays
+  at `466f91f`, the state that matches the arXiv v1 manuscript.
+- **Amendment 33** (`docs/analysis_plan.md`) was committed alone, before any
+  code, at `8bb7a37` on 9 December 2026. It asks what explains the VQC head's
+  gain (regularisation or the periodic feature map: R1–R5, E3, E4) and how
+  general it is (E1, E2 at native 224 px; E5 optional).
+- **Stage 1 code** (the 28-pixel parts): four new arms (`matched_bounded`,
+  `matched_sine`, `quantum_vqc_frozen`, `quantum_vqc_nocnot`); weight decay,
+  feature dropout and the frequency penalty as keyed options of `src/01`;
+  `src/18_regularisation_selection.py`; training curves saved with
+  `--train-history`; `tests/test_amendment33.py`; `scripts/a33_stage1_colab.ipynb`.
+- **Nothing is running.** Next: the notebook's tests and PathMNIST pilot, then
+  the run cells sized from the pilot.
+- **Namespaces:** `33_pilot` (never analysed), `40_reg_tuning`, `40_reg_quick`
+  (never analysed), `41_reg_main`, `42_lr_new_arms`, `43_new_arms`; on Drive
+  under `QML-backup-run/a33/`.
+- **Run deadline:** 17 January 2027; AQT submission early February 2027.
+
+The sections below describe the study as submitted, which is unchanged.
 
 Read `docs/MASTER_RESEARCH_DOCUMENT.md` first. Then read:
 - `docs/analysis_plan.md`: binding; the amendments, with records at the end;

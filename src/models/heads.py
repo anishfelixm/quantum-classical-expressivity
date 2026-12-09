@@ -278,3 +278,82 @@ class DeepFunnelEncoder(nn.Module):
 
     def forward(self, h):
         return self.net(h)
+
+
+# --------------------------------------------------------------------------
+# AMENDMENT 33 (9 December 2026): two classical heads that differ from the
+# matched head in ONE thing each - the nonlinearity.
+# --------------------------------------------------------------------------
+class MatchedBoundedHead(MatchedParamFullRankHead):
+    """
+    R4 of Amendment 33: the matched head with its output bounded like the
+    circuit's.
+
+        r = tanh( GELU(W z + b) * s )        24 parameters at d = 4
+
+    WHY. The circuit's outputs are expectation values <X_i>, which always lie in
+    [-1, 1]. The matched head's outputs are unbounded. If boundedness is what
+    regularises the circuit at n = 5, bounding the matched head should give it
+    the same gain. Bounded, parameter-matched classical heads have been used as
+    controls before (Hardtanh, in the published version of arXiv:2603.16973).
+
+    WHY IT IS THE FAIR CONTROL. Everything except the final tanh is the matched
+    head itself: same layers, same 24 parameters, same initialisation. It is a
+    SUBCLASS, so construction draws exactly the same random numbers as
+    MatchedParamFullRankHead and, for the same seed, starts from the same
+    weights. Only the forward pass differs.
+
+    PREDICTION (written before any run; Amendment 33, R4-P1): bounding alone does
+    NOT reproduce the gain. Basis: the shared classifier can rescale any bounded
+    output, and the trained VQC was measured MORE sensitive than the matched
+    head, not less.
+    """
+
+    def forward(self, z):
+        return torch.tanh(self.act(self.fc(z)) * self.scale)
+
+    def describe(self):
+        out = super().describe()
+        out["variant"] = "bounded (tanh on the output)"
+        return out
+
+
+class MatchedSineHead(MatchedParamFullRankHead):
+    """
+    R5 of Amendment 33: the matched head with GELU replaced by a sine.
+
+        r = sin(W z + b) * s                 24 parameters at d = 4
+
+    WHY. Two explanations of the VQC head's gain at n = 5 compete:
+      (A) regularisation - a small head overfits less;
+      (B) the feature map - the circuit computes sines and cosines of its four
+          inputs, which may simply suit these latents better than GELU does.
+    The sine-cosine model, which computes the circuit's own 81 functions, leads
+    the matched head at n = 5 by about +0.024 on CPU (read off reported numbers;
+    post hoc). That is what (B) predicts.
+
+    This head separates them. It is the matched head with ONE change: its
+    nonlinearity is periodic, like the circuit's. It is not smaller, and its
+    output bound is |s|, which is trained, so under (A) it should not gain.
+    Under (B) it should.
+
+    WHY IT IS THE FAIR CONTROL. A subclass of the matched head: same 24
+    parameters, same construction, same random draws, same initial weights for
+    the same seed. Only the nonlinearity differs. It is NOT restricted to the
+    circuit's integer frequencies {-1, 0, 1}; sin(w . z + b) has whatever
+    frequencies w learns. That is deliberate: the question is whether periodic
+    features help, not whether the circuit's exact spectrum does (the sine-cosine
+    model already answers that).
+
+    PREDICTION (written before any run; Amendment 33, R5-P1, the feature-map
+    account): sine head - matched head at n = 5 is positive, interval above zero.
+    The regularisation account predicts no difference.
+    """
+
+    def forward(self, z):
+        return torch.sin(self.fc(z)) * self.scale
+
+    def describe(self):
+        out = super().describe()
+        out["variant"] = "sine nonlinearity in place of GELU"
+        return out

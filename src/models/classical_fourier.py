@@ -225,3 +225,28 @@ class FourierRFFHead(nn.Module):
         proj = z @ self.omega.t()                   # [B, m]
         phi = torch.cat([torch.cos(proj), torch.sin(proj)], dim=1)
         return self.proj(phi)
+
+    def frequency_penalty(self):
+        """
+        Amendment 33, R3 (9 December 2026): a smoothness prior on the fit.
+
+            sum_k ||omega_k||^2 * ( ||W[:, cos_k]||^2 + ||W[:, sin_k]||^2 )
+
+        W is the weight matrix of self.proj; column k holds the cos feature of
+        frequency omega_k and column m + k its sin feature (see forward()). The
+        bias is not penalised. Higher frequencies cost more, so the fit is pushed
+        towards smooth functions - the prior Knitter et al. (arXiv:2610.00841)
+        use for their Fourier surrogates. At d = 4 the squared norms are 1-4.
+
+        WHY. If the circuit's gain at n = 5 is regularisation, a direct fit over
+        the circuit's own function class, regularised, should show the same gain
+        (Amendment 33, R3-P1). This penalty is one of the two forms tried; plain
+        L2 (weight decay) is the other.
+
+        Returns a scalar tensor; the model multiplies it by the chosen strength
+        and the training loop adds it to the loss. Never called unless a strength
+        is set, so every earlier run is unchanged.
+        """
+        w = self.proj.weight                                   # [d, 2m]
+        sq = (w[:, :self.m] ** 2 + w[:, self.m:] ** 2).sum(dim=0)   # [m]
+        return (self.omega.to(w.dtype).pow(2).sum(dim=1) * sq).sum()

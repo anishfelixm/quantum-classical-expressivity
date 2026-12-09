@@ -118,6 +118,28 @@ differs is which 3*L*d-dimensional coefficient manifold inside that span is
 reachable. So this arm cannot rescue expressivity; it tests whether the
 conclusion is an artifact of one particular manifold.
 
+THE CIRCUIT WITHOUT ENTANGLEMENT (Amendment 33, E3, 9 December 2026)
+---------------------------------------------------------------------
+entangle=False keeps the encoding, the Rot gates, their 24 parameters and their
+initialisation exactly, and removes every CNOT. Each qubit then evolves alone,
+so output i depends only on input i:
+
+    <X_i> = a_i cos(z_i) + b_i sin(z_i)
+
+(single-qubit RY(z)|0> has <X> = sin z, <Y> = 0, <Z> = cos z, and a rotation
+mixes them linearly). With the shared linear classifier, the model becomes
+additive across the four coordinates - a much smaller function class than the
+81-function span of the entangled circuit. It answers whether entanglement is
+needed for any of the n = 5 gain. Bowles et al. (2024) and Siraj B et al. (2026)
+found removing entanglement often did not hurt; Duong et al. built their
+unentangled control the same way.
+
+PREDICTIONS (written before any run; Amendment 33): no-CNOT - VQC at n = 5 is not
+negative (E3-P1); at n = 100 it is negative (E3-P2); no-CNOT - matched at n = 5 is
+positive (E3-P3).
+
+The default (entangle=True) builds the circuit exactly as before.
+
 DIFF METHOD
 -----------
 diff_method="backprop" on default.qubit. Measured on the project hardware
@@ -165,8 +187,12 @@ class VQCHead(nn.Module):
                  device_name: str = "default.qubit",
                  diff_method: str = "backprop",
                  init_std: float = 0.1, readout: str = "single",
-                 ansatz: str = "strong", ranges=None):
+                 ansatz: str = "strong", ranges=None, entangle: bool = True):
         super().__init__()
+        if not entangle and (ansatz != "strong" or ranges is not None):
+            raise ValueError("entangle=False removes the CNOTs of "
+                             "StronglyEntanglingLayers; it applies to "
+                             "ansatz='strong' with default ranges only")
         if readout not in ("single", "pairs", "padded"):
             raise ValueError(
                 f"readout must be 'single', 'pairs' or 'padded', got '{readout}'")
@@ -228,7 +254,8 @@ class VQCHead(nn.Module):
         self.ranges = ranges
         # The ranges each layer actually uses, in circuit order. Recorded so an
         # audit can compare circuits without re-deriving PennyLane's defaults.
-        if ansatz == "strong":
+        self.entangle = bool(entangle)
+        if ansatz == "strong" and self.entangle:
             block = [(l % (d - 1)) + 1 if d > 1 else 0 for l in range(layers_per_block)]
             self.effective_ranges = ranges if ranges is not None else tuple(block * n_uploads)
         else:
@@ -240,7 +267,15 @@ class VQCHead(nn.Module):
             for r in range(n_uploads):
                 qml.AngleEmbedding(inputs, wires=range(d), rotation="Y")
                 lo = r * layers_per_block
-                if ranges is None:
+                if not entangle:
+                    # Amendment 33, E3: exactly the rotations of
+                    # StronglyEntanglingLayers - Rot(w[l,i,0], w[l,i,1], w[l,i,2])
+                    # on wire i, layer by layer - with every CNOT removed.
+                    for l in range(lo, lo + layers_per_block):
+                        for i in range(d):
+                            qml.Rot(weights[l, i, 0], weights[l, i, 1],
+                                    weights[l, i, 2], wires=i)
+                elif ranges is None:
                     entangler(weights[lo:lo + layers_per_block], wires=range(d))
                 else:
                     entangler(weights[lo:lo + layers_per_block], wires=range(d),
@@ -291,6 +326,9 @@ class VQCHead(nn.Module):
             # Present only when ranges were set explicitly, so the description
             # of every existing arm is unchanged.
             **({"entangling_ranges": list(self.ranges)} if self.ranges is not None else {}),
+            # Present only for the circuit without CNOTs (Amendment 33, E3), so
+            # the description of every existing arm is unchanged.
+            **({"entangling": False} if not self.entangle else {}),
         }
 
     @torch.no_grad()

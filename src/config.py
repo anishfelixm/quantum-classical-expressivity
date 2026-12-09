@@ -102,7 +102,8 @@ ARMS = [
 ]
 QUANTUM_ARMS = ["quantum_vqc", "quantum_reupload",
                 "quantum_rich", "quantum_rich_padded",
-                "quantum_basic", "quantum_vqc_range1"]
+                "quantum_basic", "quantum_vqc_range1",
+                "quantum_vqc_frozen", "quantum_vqc_nocnot"]   # last two: Amendment 33
 # quantum_vqc_range1 (Amendment 26) is deliberately NOT in ARMS above: ARMS is
 # the default arm list when --arms is omitted, and adding to it would change
 # what an old default command runs. It is used only with an explicit --arms.
@@ -153,6 +154,12 @@ ARM_DISPLAY_NAMES = {
     "quantum_basic":          "VQC (basic entangler ansatz)",
     "fourier_rff_r2":         "Random Fourier features, re-upload spectrum",
     "quantum_vqc_range1":     "VQC (single encoding, CNOT range 1 in both layers)",
+    # Amendment 33 (9 December 2026). Used only with an explicit --arms, like
+    # quantum_vqc_range1, so no default command changes.
+    "matched_bounded":        "Matched-parameter, bounded output (tanh)",
+    "matched_sine":           "Matched-parameter, sine nonlinearity",
+    "quantum_vqc_frozen":     "VQC (single encoding, angles frozen at initialisation)",
+    "quantum_vqc_nocnot":     "VQC (single encoding, no CNOTs)",
     "pca_svm":                "PCA + SVM",
 }
 

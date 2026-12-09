@@ -164,24 +164,28 @@ import recorders                   # noqa: E402
 import predict_cold_runs as pcr    # noqa: E402
 
 QUANTUM = ("quantum_vqc", "quantum_reupload", "quantum_rich", "quantum_rich_padded", "quantum_basic",
-           "quantum_vqc_range1")
+           "quantum_vqc_range1",
+           "quantum_vqc_frozen", "quantum_vqc_nocnot")                 # Amendment 33
 SCRIPT_01 = "01_frozen_backbone_ablation.py"
 SOURCES = {ns: SCRIPT_01 for ns in (
     "01_frozen_tuned", "14_readout", "15_dim8", "16_dim16", "17_fulldata", "18_depth",
     "19_angle", "20_tanh", "21_ansatz", "25_encoder", "26_bottleneck_tuned",
     "27_capacity_tuned", "29_compression_frozen", "31_entangling_range", "32_squash",
     "36_nosquash", "37_rate_gaps",                     # 36, 37: Amendment 31
-    "39_fourier_cpu")}                                 # 39: Amendment 32
+    "39_fourier_cpu",                                  # 39: Amendment 32
+    "40_reg_tuning", "41_reg_main", "43_new_arms")}    # 40, 41, 43: Amendment 33
 SOURCES.update({"03_robustness_v2": "03_robustness_evaluation.py",
                 "09_lr_selection": "09_lr_selection.py",
                 "34_lr_inherited": "09_lr_selection.py",        # Amendment 29
                 "35_lr_nosquash": "09_lr_selection.py",         # Amendment 31
                 "38_lr_fourier_nosquash": "09_lr_selection.py", # Amendment 32
+                "42_lr_new_arms": "09_lr_selection.py",         # Amendment 33
                 "10_capacity": "10_capacity_sweep.py",
                 "12_bottleneck": "12_bottleneck_ablation.py"})
 CROSS_DEVICE = {"17_fulldata", "31_entangling_range", "32_squash", "34_lr_inherited",
                 "35_lr_nosquash", "36_nosquash", "37_rate_gaps",
-                "38_lr_fourier_nosquash", "39_fourier_cpu"}                  # recorded on CPU
+                "38_lr_fourier_nosquash", "39_fourier_cpu",
+                "40_reg_tuning", "41_reg_main", "42_lr_new_arms", "43_new_arms"}  # recorded on CPU
 
 
 def on_cpu_original(source):
@@ -298,7 +302,15 @@ def call_args_01(rec):
                 tanh_explicit="notanh" in k,
                 # Amendment 31: a circuit arm on raw z was built with permission;
                 # dropped below for any commit whose run_cell lacks the argument.
-                allow_unbounded_angles=quantum and str(k.get("notanh")) == "1")
+                allow_unbounded_angles=quantum and str(k.get("notanh")) == "1",
+                # Amendment 33: the regularisation axes (keyed only when set), and
+                # whether the record saved the training curves. Dropped below for
+                # a commit whose run_cell lacks them; a key that needs one is an
+                # error there, not a silent default.
+                weight_decay=float(k["wd"]) if "wd" in k else None,
+                input_dropout=float(k["dropout"]) if "dropout" in k else None,
+                freq_penalty=float(k["fpen"]) if "fpen" in k else None,
+                train_history="train_loss" in (rec.get("history") or {}))
 
 
 def run_one(mod, source, target, rec):
@@ -315,6 +327,12 @@ def run_one(mod, source, target, rec):
             raise RuntimeError(f"{k} carries a notanh key but this commit's run_cell has no tanh_explicit")
         if args["allow_unbounded_angles"] and "allow_unbounded_angles" not in accepted:
             raise RuntimeError(f"{k} is a circuit on raw z but this commit's run_cell cannot build one")
+        for a, key in (("weight_decay", "wd"), ("input_dropout", "dropout"),
+                       ("freq_penalty", "fpen")):
+            if key in k and a not in accepted:
+                raise RuntimeError(f"{k} carries {key} but this commit's run_cell has no {a}")
+        if args.get("train_history") and "train_history" not in accepted:
+            raise RuntimeError(f"{k} saved its training curves but this commit's run_cell cannot")
         args = {a: v for a, v in args.items() if a in accepted}
         if hasattr(mod, "_shard_keys"):
             kp = inspect.signature(mod._shard_keys).parameters
@@ -324,7 +342,10 @@ def run_one(mod, source, target, rec):
                   "use_tanh": args["use_tanh"], "angle_scale": args["angle_scale"],
                   "lr_head": args["lr_head"], "lr_quantum": args["lr_quantum"],
                   "bottleneck": args.get("bottleneck"), "head_rank": args.get("head_rank"),
-                  "tanh_explicit": args.get("tanh_explicit", False)}
+                  "tanh_explicit": args.get("tanh_explicit", False),
+                  "weight_decay": args.get("weight_decay"),
+                  "input_dropout": args.get("input_dropout"),
+                  "freq_penalty": args.get("freq_penalty")}
             expect = mod._shard_keys(**{a: v for a, v in ka.items() if a in kp})
             if shards.shard_name("x", **expect) != shards.shard_name("x", **k):
                 raise RuntimeError(f"key inversion failed for {k}: would write {expect}")

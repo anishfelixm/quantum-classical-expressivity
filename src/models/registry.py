@@ -14,7 +14,8 @@ import torch.nn as nn
 from .backbone import TruncatedResNet18, FEATURE_DIM
 from .heads import (IdentityHead, GELUHead, MatchedParamHead,
                     MatchedParamFullRankHead, LowRankHead,
-                    DeepFunnelEncoder, init_weights)
+                    DeepFunnelEncoder, init_weights,
+                    MatchedBoundedHead, MatchedSineHead)
 from .classical_fourier import FourierExactHead, FourierRFFHead
 from .quantum_vqc import VQCHead
 
@@ -40,12 +41,55 @@ ARM_NAMES = ["linear", "mlp", "deep_funnel", "matched_param",
              "fourier_rff", "fourier_exact",
              "quantum_vqc", "quantum_reupload",
              "quantum_rich", "quantum_rich_padded",
-             "quantum_basic", "fourier_rff_r2", "quantum_vqc_range1"]
+             "quantum_basic", "fourier_rff_r2", "quantum_vqc_range1",
+             # Amendment 33 (9 December 2026). New names, so no existing shard
+             # key changes.
+             "matched_bounded", "matched_sine",
+             "quantum_vqc_frozen", "quantum_vqc_nocnot"]
 
 QUANTUM_ARMS = ("quantum_vqc", "quantum_reupload",
                 "quantum_rich", "quantum_rich_padded",
-                "quantum_basic", "quantum_vqc_range1")
+                "quantum_basic", "quantum_vqc_range1",
+                "quantum_vqc_frozen", "quantum_vqc_nocnot")
 BOTTLENECK_POLICIES = ("learned", "pca", "random")
+
+
+class SeededDropout(nn.Module):
+    """
+    Dropout on the backbone features, with masks drawn from ITS OWN generator.
+
+    Amendment 33, R2 (9 December 2026). Dropout is one of the two regularisers
+    every arm may choose. It sits on the 256 features BEFORE the projection, not
+    on the d = 4 latent coordinates, where dropping one of four inputs would be
+    destructive rather than regularising - and where it would act on the head's
+    input differently for different heads. Here it is head-agnostic.
+
+    WHY ITS OWN GENERATOR. The masks must not consume the global random stream.
+    If they did, a run with dropout would differ from its default twin in more
+    than the masks - any later draw from the global stream would shift. The
+    generator is seeded from the run seed, so the masks are reproducible bit for
+    bit by re-execution, and the batch order (FeatureBatches, own generator) and
+    the initial weights (drawn at construction, before any mask) are identical
+    to the default run of the same seed.
+
+    Inactive in evaluation mode, so validation, checkpoint selection and test
+    see the full features, as in standard dropout.
+    """
+
+    def __init__(self, p: float, seed: int):
+        super().__init__()
+        if not 0.0 < float(p) < 1.0:
+            raise ValueError(f"dropout must lie in (0, 1), got {p}")
+        self.p = float(p)
+        self.seed = int(seed)
+        # Offset so the stream is not the one torch.manual_seed(seed) starts.
+        self._g = torch.Generator().manual_seed(self.seed * 1_000_003 + 33)
+
+    def forward(self, h):
+        if not self.training:
+            return h
+        keep = (torch.rand(h.shape, generator=self._g) >= self.p).to(h.device, h.dtype)
+        return h * keep / (1.0 - self.p)
 
 
 class BottleneckModel(nn.Module):
@@ -115,13 +159,31 @@ class BottleneckModel(nn.Module):
 
     "pca" requires fit_bottleneck(features) to be called before training; the
     projection cannot be known at construction time.
+
+    AMENDMENT 33 OPTIONS (9 December 2026), all off by default
+    ----------------------------------------------------------
+    feature_dim     width of the backbone features. Default FEATURE_DIM (256,
+                    ResNet-18 after layer3), so every earlier model is built
+                    exactly as before. E2 (ViT-B/16) uses 768.
+    input_dropout   dropout on the features before the projection, with its own
+                    seeded generator (SeededDropout). R2.
+    freq_penalty    strength of the frequency-weighted penalty of the sine-cosine
+                    head (FourierRFFHead.frequency_penalty). R3. extra_loss()
+                    returns it; the training loop adds it to the loss.
+
+    With all three at their defaults no module, parameter, buffer or random draw
+    is added, so a default model is the same object, with the same initial
+    weights, as before the amendment.
     """
 
     def __init__(self, head, d, num_classes, freeze_policy="layer3_only",
                  deep_encoder=None, build_backbone=True, angle_scale=None,
-                 use_tanh=None, bottleneck_policy=None, bottleneck_seed=42):
+                 use_tanh=None, bottleneck_policy=None, bottleneck_seed=42,
+                 feature_dim=None, input_dropout=0.0, dropout_seed=42,
+                 freq_penalty=0.0):
         super().__init__()
         self.d = d
+        self.feature_dim = FEATURE_DIM if feature_dim is None else int(feature_dim)
         self.angle_scale = DEFAULT_ANGLE_SCALE if angle_scale is None else float(angle_scale)
         self.use_tanh = DEFAULT_USE_TANH if use_tanh is None else bool(use_tanh)
         self.bottleneck_policy = (DEFAULT_BOTTLENECK if bottleneck_policy is None
@@ -140,7 +202,7 @@ class BottleneckModel(nn.Module):
                     f"with bottleneck_policy='{self.bottleneck_policy}'.")
             self.bottleneck = deep_encoder          # 256 -> 64 -> 16 -> d
         else:
-            self.bottleneck = nn.Linear(FEATURE_DIM, d)
+            self.bottleneck = nn.Linear(self.feature_dim, d)
             self.bottleneck.apply(init_weights)
 
         self.pca_variance_retained = None
@@ -149,6 +211,15 @@ class BottleneckModel(nn.Module):
         self.head = head
         self.classifier = nn.Linear(head.out_dim, num_classes)
         self.classifier.apply(init_weights)
+
+        # Amendment 33. Created only when set, AFTER every weight is drawn, and
+        # with no global random draw, so a default model is unchanged.
+        self.input_dropout = (SeededDropout(input_dropout, dropout_seed)
+                              if input_dropout else None)
+        self.freq_penalty = float(freq_penalty or 0.0)
+        if self.freq_penalty and not hasattr(head, "frequency_penalty"):
+            raise ValueError("freq_penalty applies to the sine-cosine head only "
+                             f"(got {type(head).__name__})")
 
     # ---------------------------------------------------------------- bottleneck
     def _configure_bottleneck(self, seed):
@@ -161,7 +232,8 @@ class BottleneckModel(nn.Module):
             # are preserved in expectation.
             g = torch.Generator().manual_seed(int(seed))
             with torch.no_grad():
-                W = torch.randn(self.d, FEATURE_DIM, generator=g) / math.sqrt(FEATURE_DIM)
+                W = (torch.randn(self.d, self.feature_dim, generator=g)
+                     / math.sqrt(self.feature_dim))
                 self.bottleneck.weight.copy_(W)
                 self.bottleneck.bias.zero_()
 
@@ -174,7 +246,7 @@ class BottleneckModel(nn.Module):
     def fit_bottleneck(self, features):
         """
         Fill the frozen bottleneck with the top-d principal directions of
-        `features` [N, 256]. Call BEFORE training, with TRAINING features only -
+        `features` [N, feature_dim]. Call BEFORE training, with TRAINING features only -
         fitting on validation or test would leak.
 
         z = W (h - mu) with W the top-d right singular vectors, so the map is the
@@ -212,6 +284,8 @@ class BottleneckModel(nn.Module):
 
     def forward_from_features(self, h, return_latent=False):
         """Entry point for Experiment 1, which trains on cached frozen features."""
+        if self.input_dropout is not None:
+            h = self.input_dropout(h)          # identity in evaluation mode
         z_t = self.latent(h)
         logits = self.classifier(self.head(z_t))
         return (logits, z_t) if return_latent else logits
@@ -220,6 +294,16 @@ class BottleneckModel(nn.Module):
         if self.backbone is None:
             raise RuntimeError("model built without a backbone; use forward_from_features")
         return self.forward_from_features(self.backbone(x), return_latent)
+
+    def extra_loss(self):
+        """
+        Amendment 33, R3: the regulariser added to the training loss, or None.
+        None for every model without a frequency penalty, so the loss of every
+        earlier run is the cross-entropy alone, exactly as before.
+        """
+        if not self.freq_penalty:
+            return None
+        return self.freq_penalty * self.head.frequency_penalty()
 
     def set_bn_eval(self):
         if self.backbone is not None:
@@ -272,10 +356,14 @@ class BottleneckModel(nn.Module):
         """
         trainable = {n for n, p in self.named_parameters() if p.requires_grad}
         keep_bottleneck = self.bottleneck_policy != "learned"
+        # Amendment 33, E4: a frozen circuit's angles are part of the condition,
+        # like a frozen projection, so they are kept too.
+        keep_circuit = bool(getattr(self.head, "frozen", False))
         return {k: v for k, v in self.state_dict().items()
                 if k in trainable
                 or "omega" in k                      # RFF frequencies are buffers
-                or (keep_bottleneck and k.startswith("bottleneck"))}
+                or (keep_bottleneck and k.startswith("bottleneck"))
+                or (keep_circuit and "q_layer" in k)}
 
     def capacity_report(self):
         """Trainable parameters by component. Goes in the manuscript's table."""
@@ -296,7 +384,8 @@ def build_arm(arm, d, num_classes, n_layers=2, seed=42,
               device_name="default.qubit", diff_method="backprop",
               angle_scale=None, n_uploads=None, use_tanh=None,
               head_rank=None, bottleneck_policy=None, bottleneck_seed=None,
-              allow_unbounded_angles=False):
+              allow_unbounded_angles=False, feature_dim=None,
+              input_dropout=0.0, freq_penalty=0.0):
     """
     allow_unbounded_angles (Amendment 31, 9 November 2026): let a circuit arm
     take raw z as rotation angles, without the squash. Off by default, so every
@@ -311,6 +400,11 @@ def build_arm(arm, d, num_classes, n_layers=2, seed=42,
     place the data inside one period. Whether that helps or hurts the circuit
     is an empirical question, and refusing to run it would leave the squash
     check one-sided.
+
+    Amendment 33 (9 December 2026) adds four arms and three options; see the
+    arms below and BottleneckModel. feature_dim, input_dropout and freq_penalty
+    default to the earlier behaviour exactly. The dropout masks are seeded from
+    `seed`.
     """
     if arm not in ARM_NAMES:
         raise ValueError(f"unknown arm '{arm}'; expected one of {ARM_NAMES}")
@@ -341,7 +435,17 @@ def build_arm(arm, d, num_classes, n_layers=2, seed=42,
         head = LowRankHead(d, rank=r, n_layers=n_layers)
     elif arm == "deep_funnel":
         head = IdentityHead(d)
-        deep_encoder = DeepFunnelEncoder(FEATURE_DIM, d)
+        deep_encoder = DeepFunnelEncoder(FEATURE_DIM if feature_dim is None
+                                         else int(feature_dim), d)
+    elif arm == "matched_bounded":
+        # Amendment 33, R4: the matched head with tanh on its output, so its
+        # outputs are bounded like the circuit's <X_i>. Same 24 parameters,
+        # same construction and initial weights (a subclass).
+        head = MatchedBoundedHead(d, n_layers=n_layers)
+    elif arm == "matched_sine":
+        # Amendment 33, R5: the matched head with a sine in place of GELU.
+        # Same 24 parameters, same construction and initial weights.
+        head = MatchedSineHead(d, n_layers=n_layers)
     elif arm == "fourier_rff":
         head = FourierRFFHead(d, seed=seed)
     elif arm == "fourier_rff_r2":
@@ -392,6 +496,25 @@ def build_arm(arm, d, num_classes, n_layers=2, seed=42,
         head = VQCHead(d, n_layers=n_layers, n_uploads=1,
                        device_name=device_name, diff_method=diff_method,
                        ranges=(1,) * n_layers)
+    elif arm == "quantum_vqc_frozen":
+        # Amendment 33, E4. The single-encoding circuit, built exactly as
+        # quantum_vqc (same draw of its 24 angles, theta ~ 0.1 N(0, I), from the
+        # run seed), then frozen: only the projection and classifier train. This
+        # is the freezing of Chen et al. (arXiv:2611.10801), who held the circuit
+        # at the same initial draw. VQC - frozen asks whether training the
+        # angles matters at all.
+        head = VQCHead(d, n_layers=n_layers, n_uploads=1,
+                       device_name=device_name, diff_method=diff_method)
+        for p in head.q_layer.parameters():
+            p.requires_grad = False
+        head.frozen = True
+    elif arm == "quantum_vqc_nocnot":
+        # Amendment 33, E3. The single-encoding circuit with every CNOT
+        # removed: same encoding, same Rot gates, same 24 parameters and
+        # initialisation. Each output then depends on its own input only.
+        head = VQCHead(d, n_layers=n_layers, n_uploads=1,
+                       device_name=device_name, diff_method=diff_method,
+                       entangle=False)
     elif arm == "quantum_reupload":
         # R=2 by default: spectrum {-2..2}^d, 5^d basis functions, SAME parameter
         # count as quantum_vqc. Isolates spectral richness from quantum-ness.
@@ -407,7 +530,11 @@ def build_arm(arm, d, num_classes, n_layers=2, seed=42,
                            use_tanh=use_tanh,
                            bottleneck_policy=bottleneck_policy,
                            bottleneck_seed=seed if bottleneck_seed is None
-                           else bottleneck_seed)
+                           else bottleneck_seed,
+                           feature_dim=feature_dim,
+                           input_dropout=input_dropout,
+                           dropout_seed=seed,
+                           freq_penalty=freq_penalty)
 
 
 def count_head_params(model):
@@ -417,3 +544,12 @@ def count_head_params(model):
         "bottleneck": sum(p.numel() for p in model.bottleneck.parameters() if p.requires_grad),
         "classifier": sum(p.numel() for p in model.classifier.parameters() if p.requires_grad),
     }
+
+
+def count_head_params_total(model):
+    """
+    Amendment 33: head parameters whether or not they train. Equals
+    count_head_params(model)["head"] for every arm except the frozen circuit,
+    whose 24 angles are fixed (24 here, 0 there). The parity gate uses this.
+    """
+    return sum(p.numel() for p in model.head.parameters())

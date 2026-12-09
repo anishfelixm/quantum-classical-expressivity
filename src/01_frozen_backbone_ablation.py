@@ -80,6 +80,13 @@ OPTIONAL AXES
 --lr-head     LR for non-quantum trainable parameters
 --lr-quantum  LR for the VQC rotation angles
 
+Amendment 33 (9 December 2026), each keyed only when set:
+--weight-decay    Adam's coupled L2, as in the study (default config 1e-4); key wd
+--input-dropout   dropout on the backbone features, seeded masks; key dropout
+--freq-penalty    frequency-weighted penalty of the sine-cosine head; key fpen
+--train-history   also save the per-epoch train_loss and train_auc (a record
+                  field, not a key: it changes nothing about training)
+
 An axis enters the shard key when it is EXPLICITLY SET, not when it differs from
 the current config value. Keying against a mutable constant was a latent bug: the
 moment config.LR_HEAD changed to a tuned value, every old shard trained at the
@@ -263,7 +270,8 @@ def run_pca_svm(blob_loaders, num_classes, dim, seed):
 # ------------------------------------------------------------------ keys
 def _shard_keys(dataset, regime, dim, seed, arm, freeze_policy, augment,
                 n_layers, use_tanh, angle_scale, lr_head, lr_quantum,
-                bottleneck, head_rank, tanh_explicit=False):
+                bottleneck, head_rank, tanh_explicit=False,
+                weight_decay=None, input_dropout=None, freq_penalty=None):
     """
     Optional axes enter the key when EXPLICITLY SET (not None / not default
     behaviour), so shards produced before those axes existed remain addressable,
@@ -309,6 +317,14 @@ def _shard_keys(dataset, regime, dim, seed, arm, freeze_policy, augment,
         keys["bn"] = bottleneck
     if head_rank is not None and arm == "low_rank":
         keys["rank"] = head_rank
+    # Amendment 33: the regularisation axes, keyed when explicitly set, by the
+    # same rule. wd uses the format 10_capacity_sweep already used for it.
+    if weight_decay is not None:
+        keys["wd"] = f"{float(weight_decay):.0e}"
+    if input_dropout is not None:
+        keys["dropout"] = f"{float(input_dropout):.2f}"
+    if freq_penalty is not None:
+        keys["fpen"] = f"{float(freq_penalty):.0e}"
     return keys
 
 
@@ -318,7 +334,8 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
              angle_scale=None, save_predictions=True,
              lr_head=None, lr_quantum=None, experiment=EXPERIMENT,
              bottleneck=None, head_rank=None, tanh_explicit=False,
-             allow_unbounded_angles=False):
+             allow_unbounded_angles=False, weight_decay=None,
+             input_dropout=None, freq_penalty=None, train_history=False):
     """
     freeze_policy=FROZEN   -> cached features, no backbone constructed at all
     freeze_policy=ADAPTIVE -> full end-to-end training through layer3
@@ -330,12 +347,20 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
     """
     keys = _shard_keys(dataset, regime, dim, seed, arm, freeze_policy, augment,
                        n_layers, use_tanh, angle_scale, lr_head, lr_quantum,
-                       bottleneck, head_rank, tanh_explicit)
+                       bottleneck, head_rank, tanh_explicit,
+                       weight_decay, input_dropout, freq_penalty)
     if not force and shards.exists(experiment, **keys):
         return None
 
     effective_layers = config.VQC_LAYERS if n_layers is None else n_layers
     bn_policy = "learned" if bottleneck is None else bottleneck
+    # Amendment 33. Passed to build_arm only when set, so a default call is the
+    # same call as before.
+    reg = {}
+    if input_dropout:
+        reg["input_dropout"] = float(input_dropout)
+    if freq_penalty:
+        reg["freq_penalty"] = float(freq_penalty)
 
     config.set_determinism(seed)
     C = num_classes_of(dataset)
@@ -367,7 +392,7 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
                           seed=seed, build_backbone=False,
                           use_tanh=use_tanh, angle_scale=angle_scale,
                           bottleneck_policy=bn_policy, head_rank=head_rank,
-                          allow_unbounded_angles=allow_unbounded_angles)
+                          allow_unbounded_angles=allow_unbounded_angles, **reg)
         if bn_policy == "pca":
             # Unlabelled training POOL, not the n-shot subset. See
             # get_pool_features() for why, and for the measured artifact this
@@ -384,7 +409,7 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
                           seed=seed, freeze_policy=freeze_policy,
                           use_tanh=use_tanh, angle_scale=angle_scale,
                           bottleneck_policy=bn_policy, head_rank=head_rank,
-                          allow_unbounded_angles=allow_unbounded_angles)
+                          allow_unbounded_angles=allow_unbounded_angles, **reg)
 
     capacity = model.capacity_report()
 
@@ -393,7 +418,8 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
         num_classes=C, use_features=cached,
         is_quantum=(arm in QUANTUM_ARMS), verbose=False,
         return_probs=save_predictions,
-        lr_head=lr_head, lr_quantum=lr_quantum)
+        lr_head=lr_head, lr_quantum=lr_quantum,
+        **({"weight_decay": float(weight_decay)} if weight_decay is not None else {}))
 
     if save_predictions:
         metrics, history, _, probs, labels = out
@@ -423,8 +449,19 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
                     ("train_f1", "val_f1", "val_auc", "val_ece", "val_prob_std",
                      "pre_clip_grad_norm", "quantum_grad_var",
                      "grad_norm_backbone", "grad_norm_bottleneck",
-                     "grad_norm_head", "grad_norm_classifier")},
+                     "grad_norm_head", "grad_norm_classifier")
+                    + (("train_loss", "train_auc") if train_history else ())},
     }
+    # Amendment 33. Recorded only when set, so the record of every earlier
+    # configuration is unchanged. train_loss is the running cross-entropy of the
+    # epoch (no penalty); train_auc the running AUC. R1 recomputes both at the
+    # selected checkpoint from the saved weights.
+    if weight_decay is not None:
+        payload["config"]["weight_decay"] = float(weight_decay)
+    if input_dropout is not None:
+        payload["config"]["input_dropout"] = float(input_dropout)
+    if freq_penalty is not None:
+        payload["config"]["freq_penalty"] = float(freq_penalty)
     if save_predictions and probs is not None:
         payload["predictions_file"] = shards.save_predictions(
             experiment, labels, probs, **keys)
@@ -704,6 +741,14 @@ def main():
                    help="LR for the VQC rotation angles")
     p.add_argument("--use-tuned-lr", action="store_true",
                    help="load per-arm LRs written by 09_lr_selection.py")
+    p.add_argument("--weight-decay", type=float, default=None,
+                   help="Amendment 33: Adam weight decay (coupled L2); key wd")
+    p.add_argument("--input-dropout", type=float, default=None,
+                   help="Amendment 33: dropout on the backbone features; key dropout")
+    p.add_argument("--freq-penalty", type=float, default=None,
+                   help="Amendment 33: frequency penalty, fourier_rff only; key fpen")
+    p.add_argument("--train-history", action="store_true",
+                   help="Amendment 33: also save per-epoch train_loss and train_auc")
     p.add_argument("--experiment", default=EXPERIMENT,
                    help="shard namespace; use a fresh one for tuned runs")
     p.add_argument("--no-predictions", action="store_true",
@@ -741,6 +786,8 @@ def main():
         p.error("--unbounded-angles only applies with --no-tanh")
     use_tanh = not args.no_tanh
     tanh_explicit = args.no_tanh or args.with_tanh
+    if args.input_dropout is not None and not 0.0 < args.input_dropout < 1.0:
+        p.error("--input-dropout must lie strictly between 0 and 1")
     save_preds = not args.no_predictions
     arms = args.arms or (["pca_svm"] + config.arms_for(args.dims[0]))
     bn_policy = args.bottleneck or "learned"
@@ -826,7 +873,9 @@ def main():
                       build_backbone=False, n_layers=preflight_layers,
                       use_tanh=use_tanh, angle_scale=args.angle_scale,
                       bottleneck_policy=bn_policy, head_rank=args.head_rank,
-                      allow_unbounded_angles=args.unbounded_angles)
+                      allow_unbounded_angles=args.unbounded_angles,
+                      input_dropout=args.input_dropout or 0.0,
+                      freq_penalty=args.freq_penalty or 0.0)
         c = m.capacity_report()
         print(f"  {arm:24s} bottleneck={c['bottleneck']:>5d} head={c['head']:>4d} "
               f"clf={c['classifier']:>3d} total={c['total']:>5d} "
@@ -870,7 +919,11 @@ def main():
                                          bottleneck=args.bottleneck,
                                          head_rank=args.head_rank,
                                          tanh_explicit=tanh_explicit,
-                                         allow_unbounded_angles=args.unbounded_angles)
+                                         allow_unbounded_angles=args.unbounded_angles,
+                                         weight_decay=args.weight_decay,
+                                         input_dropout=args.input_dropout,
+                                         freq_penalty=args.freq_penalty,
+                                         train_history=args.train_history)
                             if m is None:
                                 continue
                             eta = (time.time() - t0) / done * (total - done) / 3600
