@@ -3290,3 +3290,105 @@ There are three groups of evidence:
 - Knitter et al., arXiv:2610.00841.
 - arXiv:2603.16973 (published version: a bounded, Hardtanh, parameter-matched head).
 - arXiv:2612.10250 (weight decay as the most influential tuned setting).
+
+## Record of 10 December 2026 — Amendment 33, stage 1 complete; selections; analysis details fixed before any test result (no run added; no analysis changed)
+
+**Written before any test metric of `41_reg_main` or `43_new_arms` was computed or read.** The notebook cells displayed only run counts, exit codes and replay verdicts. The per-run log files on Drive also contain each run's test AUC; none of them was read in preparing what follows. The analysis code below is committed with this record, before it is run.
+
+### 1. What ran (Colab CPU, AMD EPYC 7B12; recorded by commit `6b0cf0a8`)
+
+| Namespace | Runs | What |
+|---|---|---|
+| `40_reg_tuning` | 2,800 | the regularisation menu on the tuning seeds: VQC 800, matched 800, sine–cosine 1,200 (validation only; no predictions stored) |
+| `42_lr_new_arms` | 1,440 | the learning rate of the four new arms (09's grid and rule; validation only) |
+| `41_reg_main` | 1,920 | 40 confirmatory seeds at each selected non-default setting: VQC 640, matched 480, sine–cosine 800 |
+| `43_new_arms` | 3,200 | `matched_bounded`, `matched_sine`, `quantum_vqc_frozen`, `quantum_vqc_nocnot`, 800 each |
+
+**Re-execution (section 1).** All 9,360 runs were re-executed on the same processor, with the thread count each was recorded with (circuits 2, classical heads 1), by the code of the recording commit (`replay.py --clip 20 --code-at 6b0cf0a8`): **9,360 of 9,360 IDENTICAL** (`C_40` 2,800, `C_41` 1,920, `C_42` 1,440, `C_43` 3,200).
+
+**Clipping.** It acted in **no circuit run**, and in 593 classical runs: 286 in 40, 121 in 41, 29 in 42 and 157 in 43. Each was re-executed without clipping (`--clip inf`, `CU_`). Every one passed the step-level prefix check of Amendment 30 ("P1 (step level) HOLDS for every unclipped run"). The 29 runs of 42 store no per-epoch history, so their epoch-level check reads "not compared", as for every tuning namespace; the step-level check covers them (29 of 29).
+
+**Operational fixes, no effect on any number.**
+- The notebooks' environment cell now downloads micromamba from its GitHub release; the old address returned a page that is not an archive.
+- The re-execution cell now creates the code worktree once, before its processes start. Four processes creating it at once made three fail with "already exists"; the re-run skipped every finished run.
+
+### 2. Selections (validation AUC only; tuning seeds 90001–90005)
+
+**Learning rates** (`artifacts/lr_selection_42_lr_new_arms.json`, 09's rule, pooled over n = 5, 20, 100): `matched_bounded`, `matched_sine`, `quantum_vqc_frozen` and `quantum_vqc_nocnot` all selected **1e-2**, interior to the grid. In the per-regime breakdown, which is a sensitivity display and not used for selection, `quantum_vqc_frozen` preferred 3e-2 at n = 5.
+
+**Regularisation** (`artifacts/reg_selection.json`, per arm and n):
+
+| Arm | n = 5 | 10 | 20 | 50 | 100 |
+|---|---|---|---|---|---|
+| `quantum_vqc` | do2 (dropout 0.25) | wd3 (1e-3) | wd3 | wd0 (0) | default |
+| `matched_param_fullrank` | wd2 (1e-2) | do1 (dropout 0.10) | wd3 | default | default |
+| `fourier_rff` | do2 | do2 | do1 | fp3 (penalty 1e-3) | fp3 |
+
+No selection lies on the edge of its family, so no extension was run.
+
+### 3. Analysis details fixed now (before any result), where Amendment 33 leaves them open
+
+**Code.** `scripts/analyse_amendment33.py` (R2–R5, E3, E4, the outcome table), `scripts/r1_fit_gap.py` (R1), `scripts/checks_amendment33.py` (C1, C2), and the defaults check in `scripts/replay.py`. The tests are in `tests/test_amendment33_analysis.py`. Each script's docstring states its method in full.
+
+**(a) The defaults check, a gate before any contrast.** The new runs are paired with baselines recorded by earlier commits. So the code of `6b0cf0a8` must reproduce baseline runs bit for bit on the same processor and thread count: `replay.py --defaults-check 6b0cf0a8`, target `D_<source>`.
+- Runs: seed 42, all 20 cells, of each baseline arm:
+  - `quantum_vqc` (lrh = lrq = 1e-02) from `31_entangling_range`;
+  - `matched_param_fullrank` (notanh = 0) from `32_squash`;
+  - `fourier_rff` (lrh = 1e-02) from `39_fourier_cpu`.
+- Every one must be IDENTICAL. If any is not, no contrast is computed and the difference is recorded here.
+
+**(b) The sides of each contrast.**
+- Defaults: the baseline arms as in (a), each selected by an explicit predicate that also excludes any regularisation key.
+- "At its best": at each n, the arm's selected setting. That is its `41_reg_main` runs, or its baseline runs where it selected `default`. A contrast between "best" and "default" of one arm is therefore exactly zero at an n where `default` was selected (estimate 0, p = 1).
+- The new arms: from `43_new_arms`, at their selected rate.
+- Two runs matching one (dataset, n, seed) stop the analysis. A contrast is computed only with all 20 cells and all 40 seeds on both sides.
+
+**(c) Groups** (m = 5 each, BH within each, as section 1):
+- `reg_best_vs_best`, `reg_sufficiency`, `reg_vqc_gain`;
+- `reg_vqc_default_vs_matched_best` (the second part of the R2 criterion);
+- `fourier_reg_vs_vqc`, `fourier_reg_gain`;
+- `bounded_matched_gain`, `vqc_vs_bounded`;
+- `sine_vs_matched`, `vqc_vs_sine`;
+- `trained_vs_frozen_circuit`;
+- `nocnot_vs_vqc`, `nocnot_vs_matched`;
+- `reference_vqc_vs_matched` (VQC default − matched default on CPU, as Amendment 28's `primary_cpu`; a reference only).
+
+**(d) Sensitivities.**
+- **Per-dataset rows:** each cell alone, from the same bootstrap draws.
+- **Without BloodMNIST:** the equal-weight mean of the other three cells, from the same draws, with BH within its own five rows.
+- Both are descriptive and never enter a criterion.
+
+**(e) Interval wording, applied mechanically.**
+- "Interval above zero" means lower bound > 0.
+- "Interval below zero" means upper bound < 0.
+- "Not negative (includes zero or lies above it)", for E3-P1, means upper bound ≥ 0.
+- "Positive", for E3-P3, means interval above zero: the plan's usage in R5-P1, and the stricter reading.
+- "Inside ±0.01", for E4, means lower bound ≥ −0.01 and upper bound ≤ +0.01.
+- The thresholds +0.0071 and +0.005 compare point estimates, as section 3 states.
+
+**(f) Without clipping.** The same groups, with the same bootstrap draws, run on the views `X_<namespace>` (`build_unclipped_view.py`).
+- The selections stay those of the procedure, made from the recorded tuning runs.
+- `selection-check` reports, descriptively, whether the unclipped tuning runs would have selected differently: regularisation from `X_40_reg_tuning`, rates from `X_42_lr_new_arms`.
+
+**(g) R1.**
+- **Weights and integrity.** Rebuilt from the `R_01_frozen_tuned` weights with the code of the commit that trained them. Integrity tolerance 1e-6, as section 2 fixes: one failure stops R1, and the tolerance is not relaxed without a dated amendment.
+- **Cross-entropy:** unweighted, from the model's logits on the cached features, in evaluation mode.
+- **Loss and train-CE contrasts:** seed-level paired bootstrap, B = 2000. Resampling is within each (dataset, n) cell, with equal weight over datasets; the generator is seeded from the analysis name and n.
+- **AUC-gap rule.** A cell where train AUC is 1.0 in ≥ 90% of runs of either arm is flagged. A pooled row containing such a cell is marked not interpreted.
+- **Seed variance:** sample variance (ddof = 1) over the 40 seeds of the true-class probability, from the stored predictions; bootstrap over test images.
+- **R1-P1's "shrinks as n grows":** |estimate at n = 100| < |estimate at n = 5|.
+- **Without clipping:** the `U_01_frozen_tuned` run replaces each run whose R_ record shows a step above 20.
+- **Outcome table:** the recorded table uses the recorded R1, and the unclipped table the unclipped R1.
+
+**(h) C1.**
+- Exact duplicates: SHA-1 of the pixel array.
+- Near duplicates: 64-bit pHash, from luminance (ITU-R 601), Lanczos resize to 32 × 32, 2-D DCT-II, top-left 8 × 8 against their median. Hamming distance ≤ 4.
+- The n-shot subsets are regenerated exactly as `get_loaders` draws them.
+- The 224-px pass runs with stage 3.
+
+**(i) C2.**
+- One stratified split of each binary dataset's test images, `default_rng(20261209)`, shared by every run and σ.
+- **Threshold:** chosen on half A over every distinct score; ties go to the value closest to 0.5.
+- **G (half B):** the per-seed formula of `13_family_table.stat_calibration_gap`. The re-chosen version uses each σ's own threshold, σ = 0 included.
+- **Pooling:** over seeds within cells, then equal weight over cells.
+- **Pairs with G at 0.5 ≤ 0:** "not applicable" in C2-P1, counted neither for nor against.

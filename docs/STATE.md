@@ -20,8 +20,14 @@
   per run, classical heads about 14 / 8 s); the statistics gate (4 runs
   re-scored from stored predictions, difference 0). Stage 1 is estimated at
   about 25 session-hours, about 50 with re-execution.
-- **Next:** `scripts/a33_runs_colab.ipynb`, roles A1 and A2 (tuning), S
-  (selection), B1 and B2 (main runs), L1-L3 (re-execution), M (unclipped).
+- **Stage 1 runs done (10 December):** 2,800 tuning, 1,440 rate-tuning,
+  1,920 regularised and 3,200 new-arm runs; all 9,360 re-executed IDENTICAL;
+  clipping acted in 593 classical runs and none of the circuit runs, and every
+  unclipped re-run passed the step-level check. Selections and the analysis
+  details are recorded in the plan ("Record of 10 December 2026").
+- **Next:** `scripts/a33_runs_colab.ipynb`, role D (the defaults check), then
+  X (the analysis of R2-R5, E3, E4), R1 and C (no training). Then stage 3
+  (E1, E2 at 224 px).
 - **Namespaces:** `33_pilot` (never analysed), `40_reg_tuning`, `40_reg_quick`
   (never analysed), `41_reg_main`, `42_lr_new_arms`, `43_new_arms`; on Drive
   under `QML-backup-run/a33/`.

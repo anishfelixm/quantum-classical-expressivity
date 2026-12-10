@@ -106,6 +106,21 @@ re-execution is checked against the recorded run epoch by epoch over the epochs
 both ran (the first E epochs are the same computation), and also falls back to
 the other state once. 17_fulldata (CPU original) is always re-executed warm.
 
+THE DEFAULTS CHECK (Amendment 33, record of 10 December 2026)
+--------------------------------------------------------------
+    python -u scripts/replay.py --source 31_entangling_range --defaults-check <sha> \
+        --where arm=quantum_vqc lrh=1e-02 lrq=1e-02 --seeds 42
+
+Amendment 33 added options to the study code (regularisation, new heads, a
+circuit without CNOTs) and promised that the defaults are unchanged, so its new
+runs can be paired with baselines recorded by earlier commits. Unit tests check
+this piece by piece; this checks it end to end: the CODE OF COMMIT <sha> (the
+commit that recorded the Amendment 33 runs) re-executes baseline runs recorded
+by EARLIER commits, on their own device type and thread count, and every one
+must be IDENTICAL to its record (every number, every test probability). Runs
+are not filtered by the commit that recorded them. Target D_<source>; the
+source must be a CPU-recorded one, re-executed on CPU.
+
 --hardware-tuned (Amendment 23): src/07_hardware_noise.py run_cell for every
 cell of 07_hardware_noise, with config.LR_HEAD and config.LR_QUANTUM set to the
 tuned 1e-2 in-process (07 passes no rate, so it trained at the 1e-3 default),
@@ -142,8 +157,9 @@ def worktree_for(sha):
 
 
 def _code_root():
-    if "--code-at" in sys.argv:
-        return worktree_for(sys.argv[sys.argv.index("--code-at") + 1])
+    for flag in ("--code-at", "--defaults-check"):
+        if flag in sys.argv:
+            return worktree_for(sys.argv[sys.argv.index(flag) + 1])
     return REPO
 
 
@@ -617,7 +633,12 @@ def main():
     p.add_argument("--code-at", default=None,
                    help="re-execute with the code of this commit (a git worktree); only runs "
                         "recorded at this commit are selected")
+    p.add_argument("--defaults-check", default=None, metavar="SHA",
+                   help="Amendment 33: re-execute runs recorded by OTHER commits with the code of "
+                        "this commit; each must be identical (target D_<source>)")
     args = p.parse_args()
+    if args.defaults_check and (args.code_at or args.clip != "20" or args.budget or args.hardware_tuned):
+        p.error("--defaults-check runs at the original protocol and selects its own code")
 
     if args.hardware_tuned:
         source, target = HW_SOURCE, HW_TARGET
@@ -637,6 +658,10 @@ def main():
             # overwritten. Clipped: C_; unclipped: CU_ (Amendment 27).
             target = ("C_" if args.clip == "20" else "CU_") + source
         fname = SOURCES[source]
+        if args.defaults_check:
+            if not on_cpu_original(source):
+                p.error("--defaults-check needs a CPU-recorded source, re-executed on CPU")
+            target = "D_" + source
         if args.budget:
             if args.clip != "20":
                 p.error("--budget varies the budget only; clipping stays at 20")
@@ -644,7 +669,8 @@ def main():
             config.MAX_EPOCHS, config.PATIENCE = me, pa
             assert loop.config is config
             target = "B_" + source
-    assert target != source and (target.startswith(("R_", "U_", "B_", "C_", "CU_")) or target == HW_TARGET)
+    assert target != source and (target.startswith(("R_", "U_", "B_", "C_", "CU_", "D_"))
+                                 or target == HW_TARGET)
     if clip != config.GRAD_CLIP_NORM:
         config.GRAD_CLIP_NORM = clip
     assert loop.config is config and config.GRAD_CLIP_NORM == clip
@@ -658,6 +684,11 @@ def main():
         p.error("--hardware-tuned runs the current code; --code-at does not apply")
     rs = select(source, args.where, args.seeds, args.from_list,
                 None if args.hardware_tuned else args.code_at)
+    if args.defaults_check:
+        same = [r for r in rs if str(r.get("git_sha", "")).startswith(args.defaults_check[:8])]
+        if same:
+            p.error(f"{len(same)} selected runs were recorded by {args.defaults_check[:8]} itself: "
+                    "the defaults check is for runs of earlier commits")
     if args.quick:
         rs = quick_set(rs)
     print(f"replay | source={source} -> {target} | clip={clip} | runs={len(rs)} | "
@@ -668,7 +699,7 @@ def main():
     kind = "H" if args.hardware_tuned else target[0]          # R, U, B or C
     if target.startswith("CU_"):
         kind = "U"                     # unclipped, checked against C_ (Amendment 27)
-    elif kind == "C":
+    elif kind in ("C", "D"):
         kind = "R"                     # an identity test like R_, on the original device
 
     def ok(v):
