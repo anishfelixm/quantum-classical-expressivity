@@ -25,9 +25,15 @@
   clipping acted in 593 classical runs and none of the circuit runs, and every
   unclipped re-run passed the step-level check. Selections and the analysis
   details are recorded in the plan ("Record of 10 December 2026").
-- **Next:** `scripts/a33_runs_colab.ipynb`, role D (the defaults check), then
-  X (the analysis of R2-R5, E3, E4), R1 and C (no training). Then stage 3
-  (E1, E2 at 224 px).
+- **Stage 1 analysed (11 December):** defaults check (80 runs IDENTICAL),
+  R2-R5, E3, E4 recorded and without clipping, R1, C1 and its sensitivity, C2,
+  and the outcome table ("other": (i) yes, (ii) no, (iii) yes). Results in the
+  project doc `RESULTS_A33_stage1_2026-12-11`; all exploratory.
+- **Amendment 34** (R1 tolerance 1e-5) and **Amendment 35** (fresh-seed test of
+  the sine head; sine and no-CNOT added to stage 3), both approved 11 December.
+- **Next:** `scripts/a35_colab.ipynb` (Part A, namespace `44_fresh_seeds`,
+  Drive `QML-backup-run/a35/`): roles T, F, then V and K, then LQ and LC, M, X.
+  Then stage 3 (E1, E2 at 224 px, with the sine and no-CNOT heads).
 - **Namespaces:** `33_pilot` (never analysed), `40_reg_tuning`, `40_reg_quick`
   (never analysed), `41_reg_main`, `42_lr_new_arms`, `43_new_arms`; on Drive
   under `QML-backup-run/a33/`.

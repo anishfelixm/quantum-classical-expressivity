@@ -79,6 +79,14 @@ CONFIRMATORY_SEEDS = ALL_SEEDS + [
 # statistical weight.
 SEEDS_BY_DIM = {4: ALL_SEEDS, 8: ALL_SEEDS, 16: ALL_SEEDS[:5]}
 
+# Amendment 35 (11 December 2026): 40 seeds never used before, for the
+# fresh-seed replication at 28 px. Each draws a new n-shot training subset and
+# a new initialisation; the test images are the study's. They must share no
+# value with any earlier seed list (tests/test_amendment35.py checks this, and
+# the notebook also checks every seed recorded in the shards on Drive). Nothing
+# else reads this list, so no earlier run or default changes.
+FRESH_SEEDS = list(range(70001, 70041))
+
 VQC_LAYERS = 2                 # default depth
 VQC_LAYERS_PILOT = [1, 2, 4]   # depth sweep: manifold dim 3*L*d = 12/24/48
 VQC_LAYERS_SWEEP = [1, 2, 4, 8]  # 8 gives 96 params > the 81-dim span at d=4

@@ -189,7 +189,8 @@ SOURCES = {ns: SCRIPT_01 for ns in (
     "27_capacity_tuned", "29_compression_frozen", "31_entangling_range", "32_squash",
     "36_nosquash", "37_rate_gaps",                     # 36, 37: Amendment 31
     "39_fourier_cpu",                                  # 39: Amendment 32
-    "40_reg_tuning", "41_reg_main", "43_new_arms")}    # 40, 41, 43: Amendment 33
+    "40_reg_tuning", "41_reg_main", "43_new_arms",     # 40, 41, 43: Amendment 33
+    "44_fresh_seeds")}                                 # 44: Amendment 35
 SOURCES.update({"03_robustness_v2": "03_robustness_evaluation.py",
                 "09_lr_selection": "09_lr_selection.py",
                 "34_lr_inherited": "09_lr_selection.py",        # Amendment 29
@@ -201,7 +202,8 @@ SOURCES.update({"03_robustness_v2": "03_robustness_evaluation.py",
 CROSS_DEVICE = {"17_fulldata", "31_entangling_range", "32_squash", "34_lr_inherited",
                 "35_lr_nosquash", "36_nosquash", "37_rate_gaps",
                 "38_lr_fourier_nosquash", "39_fourier_cpu",
-                "40_reg_tuning", "41_reg_main", "42_lr_new_arms", "43_new_arms"}  # recorded on CPU
+                "40_reg_tuning", "41_reg_main", "42_lr_new_arms", "43_new_arms",
+                "44_fresh_seeds"}                                                  # recorded on CPU
 
 
 def on_cpu_original(source):

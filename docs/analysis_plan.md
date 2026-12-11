@@ -3540,3 +3540,13 @@ The time to build a feature cache for the new seeds is not yet measured. It is t
 **Cut order if time runs out:** E5, then no-CNOT in E2, then no-CNOT in E1. Every cut is recorded here with its date.
 
 **Approved** by the PI on 11 December 2026, before any code or run for it.
+
+## Record of 11 December 2026 — Amendment 35, Part A: code details fixed before any run (no analysis changed)
+
+Code: `scripts/build_fresh_caches.py`, `scripts/analyse_amendment35.py`, `tests/test_amendment35.py`, `scripts/a35_colab.ipynb`, and `config.FRESH_SEEDS` (70001–70040). `replay.py` and `build_unclipped_view.py` know `44_fresh_seeds`.
+
+- **Seeds.** The fresh seeds are checked against every seed list the code defines (tests) and against every seed recorded in a shard file name on Drive (notebook, role T), before any cache is built.
+- **Caches.** All 800 are built by `01.get_cached_features` itself, in a step of their own, before any run. A training run never builds one, because building draws from the random stream the head is initialised from. Each file is written to Drive under a temporary name and renamed only after its SHA-256 is checked. Runs read a local copy verified file by file.
+- **Runs.** Namespace `44_fresh_seeds`, d = 4, learning rate 1e-2 (circuit rate 1e-2 for the VQC), weight decay 1e-4, the squash, no other option. Training curves are saved (`--train-history`), as in Amendment 33. Colab CPU, AMD EPYC 7B12; circuits 2 threads, classical heads 1.
+- **Which pass decides.** H1, H2 and H3 are decided on the recorded runs (clip 20), as every confirmatory test of the study is. The pass without clipping is reported beside them with the same bootstrap draws. If the two disagree on any hypothesis, both are reported and the disagreement is stated.
+- **H3's reference.** H3 is reported beside the original Δ(5) = +0.0142 [+0.0025, +0.0256] (GPU) and its CPU counterpart, +0.0155 [+0.0044, +0.0270] (Amendment 33's reference row), because Part A runs on CPU.
