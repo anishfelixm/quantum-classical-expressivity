@@ -3,6 +3,7 @@ AMENDMENT 33, C1 AND C2 - TWO EXPLANATIONS IN THE PAPER, TESTED WITHOUT TRAINING
 
     python scripts/checks_amendment33.py c1 --size 28     # duplicates across splits
     python scripts/checks_amendment33.py c2               # the threshold under sensor noise
+    python scripts/checks_amendment33.py c1-sensitivity --size 28 --workers 7
 
 Written on 10 December 2026, before either check was run. The details below
 that Amendment 33 (section 10) leaves open were fixed on that date, in
@@ -29,6 +30,16 @@ an exact or near duplicate among that subset's training images.
   names (the primary contrast without them); that recomputation is a separate
   step and is not done here.
 --size 224 uses the native 224-pixel images (MedMNIST+), same method.
+
+C1 SENSITIVITY (run because C1-P1 failed at 28 px on 11 December 2026; method
+fixed that day, before the sensitivity was computed)
+  The primary contrast (VQC - matched, 01_frozen_tuned, d = 4) is recomputed
+  with the engine of 14_exploratory_table (B = 2000), once on all test images
+  and once without the affected ones. In each (dataset, n) cell, the test images
+  removed are those with an exact or near duplicate in the training subset of
+  ANY of the cell's 40 seeds (the union): every seed is then scored on the same
+  images, so the nested bootstrap is unchanged, and the removal is at least as
+  large as each subset's own. Each version has its own fixed bootstrap seed. Exploratory.
 
 C2. THE THRESHOLD UNDER SENSOR NOISE
 -------------------------------------
@@ -289,14 +300,63 @@ def c2(experiment):
     print(f"Written: {out}")
 
 
+def c1_sensitivity(size, workers, B, cache=None):
+    ex = importlib.import_module("14_exploratory_table")
+    ft = ex.ft
+    ctx = ft.Ctx()
+    path = os.path.join(ctx.config.ARTIFACT_ROOT, f"c1_duplicates_{size}.json")
+    with open(path) as f:
+        affected = json.load(f)["affected_test_images"]
+    drop = {}
+    for key, idx in affected.items():
+        ds, n, _ = key.split("|")
+        drop.setdefault((ds, str(n)), set()).update(int(i) for i in idx)
+
+    def masked(c, e):
+        out = []
+        for cell in ft.load_pairs(c, e, "quantum_vqc", "matched_param_fullrank"):
+            d = drop.get((cell["dataset"], str(cell["regime"])), set())
+            keep = np.array([i for i in range(len(cell["y"])) if i not in d])
+            out.append(ft._cell(cell["dataset"], cell["regime"], cell["seeds"], cell["y"][keep],
+                                {a: P[:, keep] for a, P in cell["arms"].items()}))
+        return out
+
+    ex.GROUPS.update({
+        "c1_primary_all": ("01_frozen_tuned",
+                           lambda c, e: ft.load_pairs(c, e, "quantum_vqc", "matched_param_fullrank"),
+                           "diff", True, 40, "VQC - matched, all test images (reference)"),
+        "c1_primary_without_duplicates": ("01_frozen_tuned", masked, "diff", True, 40,
+                                          f"VQC - matched, without test images duplicated in training ({size} px)"),
+    })
+    print(f"C1 SENSITIVITY ({size} px, exploratory). Test images removed per cell (union over the 40 seeds):")
+    for (ds, n), d in sorted(drop.items()):
+        print(f"   {ds:16s} n={n:<4s} {len(d)}")
+    cache = cache or os.path.join(ctx.config.ARTIFACT_ROOT, f"c1_sensitivity_cache_{size}")
+    rows = []
+    for g in ("c1_primary_all", "c1_primary_without_duplicates"):
+        r = ex.run_group(ctx, g, B, workers, cache, False)
+        if r:
+            rows += ex.summarise(g, r, B)
+    out = os.path.join(ctx.config.ARTIFACT_ROOT, f"c1_sensitivity_{size}.json")
+    with open(out, "w") as f:
+        json.dump({"size": size, "removed": {f"{k[0]}|{k[1]}": len(v) for k, v in drop.items()},
+                   "rows": rows, "B": B}, f, indent=1)
+    print(f"Written: {out}")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("check", choices=["c1", "c2"])
+    ap.add_argument("check", choices=["c1", "c2", "c1-sensitivity"])
+    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument("--B", type=int, default=2000)
+    ap.add_argument("--cache-dir", default=None, help="c1-sensitivity: where each group's replicates are kept")
     ap.add_argument("--size", type=int, default=28, choices=[28, 224])
     ap.add_argument("--experiment", default="03_robustness_v2")
     args = ap.parse_args()
     if args.check == "c1":
         c1(args.size)
+    elif args.check == "c1-sensitivity":
+        c1_sensitivity(args.size, args.workers, args.B, args.cache_dir)
     else:
         c2(args.experiment)
 

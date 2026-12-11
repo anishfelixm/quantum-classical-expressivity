@@ -3392,3 +3392,57 @@ No selection lies on the edge of its family, so no extension was run.
 - **G (half B):** the per-seed formula of `13_family_table.stat_calibration_gap`. The re-chosen version uses each σ's own threshold, σ = 0 included.
 - **Pooling:** over seeds within cells, then equal weight over cells.
 - **Pairs with G at 0.5 ≤ 0:** "not applicable" in C2-P1, counted neither for nor against.
+
+## Record of 11 December 2026 — Amendment 33: the defaults check passed; C1 at 28 px fails; the C1 sensitivity method (fixed before it is computed)
+
+**Defaults check (Record of 10 December, (a)).** The code of `6b0cf0a8` re-executed, on Colab CPU (AMD EPYC 7B12) with the recorded thread counts:
+- 20 baseline runs of `31_entangling_range`;
+- 20 of `32_squash`;
+- 40 of `39_fourier_cpu`. Seed 42, every cell; both rows of 39 at a rate of 1e-02.
+
+**All 80 are IDENTICAL.** The Amendment 33 options left the defaults unchanged, and the new runs may be paired with the baselines.
+
+**C1 at 28 px (exploratory; method as fixed on 10 December, (h)).** C1-P1 **FAILS**, because of BreastMNIST. The other three datasets meet it.
+
+**Share of test images with a duplicate in an n-shot subset:**
+
+| Dataset | Largest share in any subset | Mean share at n = 100 |
+|---|---|---|
+| BreastMNIST | 1.92% at n = 5, rising to 14.74% at n = 100 | 11.47% |
+| PneumoniaMNIST | 0.96% | — |
+| BloodMNIST | 0.09% | — |
+| PathMNIST | 0.06% | — |
+
+**Exact duplicates (identical 28-px arrays):**
+- BreastMNIST: 1 train–test;
+- BloodMNIST: 5 train–test, 1 validation–test, 3 train–validation;
+- PneumoniaMNIST: 10 train–validation;
+- PathMNIST: none.
+
+**Near duplicates (pHash, Hamming ≤ 4).** Test images with a near duplicate in the full training split:
+- BreastMNIST: 49 of 156;
+- PneumoniaMNIST: 28 of 624;
+- BloodMNIST: 6 of 3,421;
+- PathMNIST: 20 of 7,180.
+
+**Consequences:**
+- The manuscript's statement that no image appears in more than one split is **not true at 28 px**, even for exact copies, and must be corrected.
+- A pHash match at 28 px can also join two different images that look alike. The criterion was fixed in advance, so the verdict stands as defined. A visual look at the flagged pairs may be reported as a description only.
+
+**C1 sensitivity: method fixed now, before it is computed.**
+- The primary contrast (VQC − matched, `01_frozen_tuned`, d = 4) is recomputed with the engine of `14_exploratory_table` (B = 2000), on all test images and without the affected ones.
+- In each (dataset, n) cell, the removed test images are those with an exact or near duplicate in the training subset of **any** of the cell's 40 seeds (the union).
+- Every seed is then scored on the same images, so the nested bootstrap is unchanged, and the removal is at least as large as each subset's own.
+- The code is `scripts/checks_amendment33.py c1-sensitivity`, notebook cell 20.
+
+**Data source.** `03_robustness_v2` (for C2) is not on Drive. It, and `01_frozen_tuned` with its R_/U_ re-executions where Drive lacks them, are taken from the published data record (10.5281/zenodo.24465986: `runs_03_robustness_v2.zip`, `runs_01_frozen_tuned.zip`). These are the same files as deposited.
+
+**Run time of the contrasts (added 11 December 2026, morning; no analysis changed).**
+- The recorded pass of `analyse_amendment33.py contrasts` takes about 45 minutes per group on Colab CPU (8 cores, 7 workers), about 11 hours for the 14 groups. The estimate of 1–2 hours given before the run was wrong.
+- Three options were added before any unclipped result. None changes a number.
+  - `--cache-dir` keeps each group's replicates on Drive as it finishes.
+  - `--only` splits a pass across sessions.
+  - `--reuse-from`, for the unclipped pass only, takes from the recorded cache every cell whose test probabilities, labels and seeds are identical to the recorded pass. The bootstrap seed depends only on the group and the cell, so those replicates are the same bit for bit. Only cells containing an unclipped re-execution are recomputed.
+- On synthetic data the reused and fully recomputed caches were identical for all 14 groups.
+- The recorded pass, already running at `f2a321ef`, is kept as it is; its cache is copied to Drive when it finishes.
+- R1's per-run file and summary, and the C1 sensitivity's replicates, are written straight to Drive (`A33_RESULTS_DIR`, `--cache-dir`), for the same reason.

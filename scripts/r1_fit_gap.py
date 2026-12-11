@@ -83,9 +83,12 @@ B = 2000
 REGIMES = (5, 10, 20, 50, 100)
 DATASETS = ("breastmnist", "pneumoniamnist", "bloodmnist", "pathmnist")
 ART = os.environ.get("QML_ARTIFACT_ROOT", os.path.join(codeat.REPO, "artifacts"))
-FILES = {False: (os.path.join(ART, "amendment33_r1_runs.json"), os.path.join(ART, "amendment33_r1.json")),
-         True: (os.path.join(ART, "amendment33_r1_runs_unclipped.json"),
-                os.path.join(ART, "amendment33_r1_unclipped.json"))}
+# Where R1 writes its per-run file and summary. The notebook points this at Drive, so a lost session
+# loses nothing that has been saved (every 50 runs).
+OUT_DIR = os.environ.get("A33_RESULTS_DIR", ART)
+FILES = {False: (os.path.join(OUT_DIR, "amendment33_r1_runs.json"), os.path.join(OUT_DIR, "amendment33_r1.json")),
+         True: (os.path.join(OUT_DIR, "amendment33_r1_runs_unclipped.json"),
+                os.path.join(OUT_DIR, "amendment33_r1_unclipped.json"))}
 
 
 def clipped(rec):

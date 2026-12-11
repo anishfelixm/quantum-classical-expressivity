@@ -3,7 +3,8 @@ AMENDMENT 33 - WHAT EXPLAINS THE GAIN (R2-R5, E3, E4). Exploratory, every part.
 
     python scripts/analyse_amendment33.py selection-check            # selections, recorded vs unclipped
     python scripts/analyse_amendment33.py contrasts --workers 7      # recorded runs (B = 2000)
-    python scripts/analyse_amendment33.py contrasts --unclipped --workers 7
+    python scripts/analyse_amendment33.py contrasts --unclipped --workers 7 --reuse-from <recorded cache>
+    ... --only g1,g2   compute these groups into the cache and stop (to split a pass over sessions)
     python scripts/analyse_amendment33.py outcome                    # the outcome table of section 8
     python scripts/analyse_amendment33.py outcome --unclipped        # the same, every input without clipping
 
@@ -82,6 +83,22 @@ images and seeds within each cell, equal weight per cell, B = 2000,
 every run. Runs are paired on (dataset, n, seed) and the test labels are
 checked equal. Group names fix the bootstrap seeds, so the recorded and the
 unclipped analyses use identical draws.
+
+RUN TIME AND THE CACHE (added 11 December 2026, before any unclipped result)
+------------------------------------------------------------------------------
+On Colab CPU (8 cores) one group takes about 45 minutes, so a pass is about
+11 hours. Three things keep that manageable, none of which changes a number:
+  --cache-dir  the per-group results (observed statistic and the B replicates
+               of every cell) are written there as each group finishes; on
+               Drive, a lost session loses at most one group.
+  --only       computes just the named groups and stops, so a pass can be split
+               across sessions; a last run with every group cached prints all.
+  --reuse-from (unclipped only) a cell whose test probabilities, labels and
+               seeds are identical to the same cell of the recorded pass is
+               taken from the recorded cache instead of being recomputed. The
+               bootstrap seed depends only on the group and the cell, so the
+               replicates would be identical bit for bit; only cells that
+               contain an unclipped re-execution are computed again.
 
 --unclipped runs the same groups on the views X_<namespace>
 (scripts/build_unclipped_view.py --build): every run, with its unclipped CPU
@@ -504,6 +521,64 @@ def selection_check(ctx):
         print(f"\n(learning rates not compared: run 09 --summary-only --experiment X_{NS_LR} first)")
 
 
+# ------------------------------------------------------------------ the engine, with exact reuse
+def _same_cell(a, b):
+    if (a["dataset"], str(a["regime"]), list(a["seeds"])) != (b["dataset"], str(b["regime"]), list(b["seeds"])):
+        return False
+    if not np.array_equal(a["y"], b["y"]) or sorted(a["arms"]) != sorted(b["arms"]):
+        return False
+    return all(np.array_equal(a["arms"][k], b["arms"][k]) for k in a["arms"])
+
+
+def run_group_reusing(ctx, name, rec_loader, B, workers, cache_dir, reuse_dir):
+    """14.run_group for one unclipped group, taking every cell identical to the recorded pass from its cache."""
+    import multiprocessing
+    import time
+    from concurrent.futures import ProcessPoolExecutor
+    experiment, loader, stat, by_regime, planned, label = ex.GROUPS[name]
+    path = os.path.join(cache_dir, f"{name}.npz")
+    rec_path = os.path.join(reuse_dir, f"{name}.npz") if reuse_dir else None
+    if os.path.exists(path) or not rec_path or not os.path.exists(rec_path):
+        return ex.run_group(ctx, name, B, workers, cache_dir, False)
+    t0 = time.time()
+    cells = loader(ctx, experiment)
+    why = ft.completeness(cells, by_regime, planned)
+    if why:
+        print(f"  {name:28s} NOT COMPUTED - {why}")
+        return None
+    for c in cells:
+        for k, P in c["arms"].items():
+            ft.selfcheck_metrics(c["y"], P, f"{name}/{c['dataset']}/n={c['regime']}/{k}")
+    meta = {"experiment": experiment, "stat": stat, "B": B,
+            "cells": [[c["dataset"], c["regime"], c["seeds"]] for c in cells]}
+    z = np.load(rec_path, allow_pickle=False)
+    if str(z["meta"]) != json.dumps(meta):
+        print(f"  {name:28s} recorded cache does not match this group's cells: computed in full")
+        return ex.run_group(ctx, name, B, workers, cache_dir, False)
+    rec_cells = rec_loader(ctx, experiment)
+    same = [i for i, c in enumerate(cells) if i < len(rec_cells) and _same_cell(c, rec_cells[i])]
+    todo = [i for i in range(len(cells)) if i not in same]
+    obs = [None] * len(cells)
+    reps = [None] * len(cells)
+    for i in same:
+        obs[i], reps[i] = z["obs"][i], z["reps"][i]
+    jobs = [(cells[i], stat, B, ft.cell_seed("x_" + name, cells[i])) for i in todo]
+    if jobs:
+        if workers > 1:
+            with ProcessPoolExecutor(min(workers, len(jobs)),
+                                     mp_context=multiprocessing.get_context("fork")) as pool:
+                res = list(pool.map(ex._job, jobs))
+        else:
+            res = [ex._job(j) for j in jobs]
+        for i, r in zip(todo, res):
+            obs[i], reps[i] = r
+    os.makedirs(cache_dir, exist_ok=True)
+    np.savez(path, obs=np.stack(obs), reps=np.stack(reps), meta=json.dumps(meta))
+    print(f"  {name:28s} computed {len(todo)} of {len(cells)} cells, {len(same)} identical to the recorded "
+          f"pass and reused, in {time.time() - t0:.0f}s", flush=True)
+    return cells, obs, reps, by_regime, label
+
+
 # ------------------------------------------------------------------ contrasts
 def contrasts(ctx, args):
     root = ctx.config.ARTIFACT_ROOT
@@ -526,6 +601,11 @@ def contrasts(ctx, args):
     lr = {a: f"{float(lr_raw[a]):.0e}" for a in NEW_ARMS}
     groups = make_groups(sel, lr, args.unclipped)
     ex.GROUPS.update(groups)
+    rec_groups = make_groups(sel, lr, False) if args.unclipped else None
+    only = [g for g in (args.only or "").split(",") if g]
+    unknown = [g for g in only if g not in groups]
+    if unknown:
+        sys.exit(f"unknown groups: {unknown}; the groups are {list(groups)}")
     suffix = "_unclipped" if args.unclipped else ""
     print(f"AMENDMENT 33{', WITHOUT CLIPPING' if args.unclipped else ''} (exploratory) | "
           f"workers={args.workers} | B={args.B} | sha={ctx.config.git_sha()[:8]}")
@@ -533,12 +613,19 @@ def contrasts(ctx, args):
     print(f"  learning rates of the new arms: {lr}", flush=True)
     if args.B != ft.B_DEFAULT:
         print(f"!!! B={args.B}: TESTING ONLY - do not quote these numbers !!!")
-    cache_dir = os.path.join(root, "amendment33_cache" + suffix)
+    cache_dir = args.cache_dir or os.path.join(root, "amendment33_cache" + suffix)
     results, rows = {}, []
-    for g in groups:
-        r = ex.run_group(ctx, g, args.B, args.workers, cache_dir, args.recompute)
+    for g in (only or groups):
+        if args.unclipped and args.reuse_from and not args.recompute:
+            r = run_group_reusing(ctx, g, rec_groups[g][1], args.B, args.workers, cache_dir, args.reuse_from)
+        else:
+            r = ex.run_group(ctx, g, args.B, args.workers, cache_dir, args.recompute)
         if r:
             results[g] = r
+    if only:
+        print(f"\n--only: {len(results)} of {len(only)} groups in {cache_dir}. Nothing is summarised; "
+              "run again without --only once every group is cached.")
+        return
     not_done = [g for g in groups if g not in results]
     for g in groups:
         if g in results:
@@ -581,6 +668,10 @@ def main():
     ap.add_argument("--B", type=int, default=ft.B_DEFAULT,
                     help=f"testing only; reported analyses use {ft.B_DEFAULT}")
     ap.add_argument("--unclipped", action="store_true")
+    ap.add_argument("--cache-dir", default=None, help="where the per-group results are kept (e.g. on Drive)")
+    ap.add_argument("--only", default=None, help="comma-separated groups: compute these into the cache and stop")
+    ap.add_argument("--reuse-from", default=None,
+                    help="unclipped only: the recorded pass's cache; identical cells are taken from it")
     args = ap.parse_args()
     ctx = ft.Ctx()
     if args.stage == "selection-check":
