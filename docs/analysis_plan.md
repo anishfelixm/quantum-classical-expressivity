@@ -3550,3 +3550,78 @@ Code: `scripts/build_fresh_caches.py`, `scripts/analyse_amendment35.py`, `tests/
 - **Runs.** Namespace `44_fresh_seeds`, d = 4, learning rate 1e-2 (circuit rate 1e-2 for the VQC), weight decay 1e-4, the squash, no other option. Training curves are saved (`--train-history`), as in Amendment 33. Colab CPU, AMD EPYC 7B12; circuits 2 threads, classical heads 1.
 - **Which pass decides.** H1, H2 and H3 are decided on the recorded runs (clip 20), as every confirmatory test of the study is. The pass without clipping is reported beside them with the same bootstrap draws. If the two disagree on any hypothesis, both are reported and the disagreement is stated.
 - **H3's reference.** H3 is reported beside the original Δ(5) = +0.0142 [+0.0025, +0.0256] (GPU) and its CPU counterpart, +0.0155 [+0.0044, +0.0270] (Amendment 33's reference row), because Part A runs on CPU.
+
+## Amendment 36 — written 11 December 2026, before any stage-3 code or run
+
+**Why.** The main result is at 28 × 28 with one backbone (ResNet-18). Stage 3 as planned tests other backbones only at 224 × 224. If the gain does not appear at 224 (E1), the 224 backbones say nothing about whether the 28-px result holds with another backbone. A reviewer can fairly ask exactly that. This amendment adds that test. It was raised by the PI on 11 December 2026, after stage 1's results and before any stage-3 code or run. No stage-3 result exists.
+
+### 1. New setting E6 — DenseNet-121 at 28 × 28
+
+| Setting | Images | Backbone and features | Projection |
+|---|---|---|---|
+| **E6** (new) | the study's 28 × 28 images, through the study's own pipeline | DenseNet-121 ImageNet (`IMAGENET1K_V1`), final pooled, 1,024 features | Linear(1024, 4) |
+| **E5** (kept) | native 224 | DenseNet-121 ImageNet, final pooled, 1,024 features | Linear(1024, 4) |
+
+**Only the backbone differs from the main study.**
+- The images, the upsampling (bilinear to 224, `align_corners=False`), the grey-to-three-channel copy, the ImageNet normalisation, the n-shot indices, the seeds (`CONFIRMATORY_SEEDS`), d = 4, the squash, weight decay, epochs, patience and checkpoint rule are the main study's. E6 is therefore paired with the main study image for image and seed for seed.
+- The backbone is frozen and in evaluation mode. Features are computed once and cached.
+- **Cut point: the final pooled features (1,024).** DenseNet *could* be cut earlier, but it is not:
+  - Duong et al. (2026), the closest published study, used frozen DenseNet-121 with its "globally pooled penultimate activations" (1,024 features). MedMNIST+ also uses the final features. Our numbers then sit next to both.
+  - E5 uses the same cut, so E6 vs E5 differs only in resolution.
+  - The 2 December decision already dropped an early DenseNet cut, because no comparable study uses one.
+  - ResNet-18 keeps its cut after the third stage, because that is the main study's setting. A DenseNet stage is not a ResNet stage, so "the same cut" has no exact meaning across the two. This is stated.
+- **Not standardised.** Duong standardises features per training split; the main study does not, so neither does E6. Only the backbone changes.
+- **The projection is larger** (4,100 parameters, against 1,028 for ResNet's 256 features). It is the same for every arm within a setting, so each head contrast stays fair within the setting. Settings are not compared head-to-head on this.
+
+**Arms (E6), seven:** `quantum_vqc`, `matched_param_fullrank`, `fourier_rff`, `matched_sine`, `quantum_vqc_nocnot`, and `quantum_vqc` + `matched_param_fullrank` with the frozen PCA projection.
+- PCA is fitted on the DenseNet features of the whole training split, without labels (the fixed 10,002-image subsample for PathMNIST), as in Amendment 7.
+
+**Learning rates.** The learned-projection arms are tuned for E6 with the study's rule (`09_lr_selection.py`: the same grid, the same tuning seeds 90001–90005). The frozen-PCA arms take the rate tuned for their learned-projection arm (Amendment 16(a)).
+
+### 2. E5 gets the same seven arms
+
+E5 had three arms (VQC, matched, sine–cosine). It now has the same seven as E6, so every stage-3 setting (E1, E2, E5, E6) has one arm set and one set of analyses. E5's learning rates are tuned with the same rule; its PCA is fitted on its own features. E5 stays paired with the main study only if E1's same-image gate passes.
+
+### 3. Predictions (fixed now; BH within each analysis, m = 5)
+
+**E6** (analyses: Δ(n) learned; Δ(n) frozen PCA; VQC − sine–cosine; sine − matched; no-CNOT − VQC):
+- **D-P1.** With the frozen PCA projection, VQC − matched at n = 5 is not positive (interval includes zero or lies below it). *Basis:* as G-P1.
+- **D-P2.** VQC − sine–cosine is negative at n = 50 and n = 100, with intervals below zero. *Basis:* as G-P2.
+- **D-P3.** With the learned projection, Δ(5) has a positive point estimate. *Basis:* as G-P3. Failure is plausible (the gain rests on one dataset in the main study) and is reported with the same prominence.
+- **D-P4.** Sine − matched at n = 5 has its interval above zero. *Basis:* stage 1 (exploratory), and Amendment 35's H1.
+- **D-P5.** At no n does no-CNOT − VQC have its interval below zero. *Basis:* stage 1 (exploratory), as G-P5.
+
+**E5:** G-P1 to G-P5 apply, exactly as for E1 and E2.
+
+**Outcome wording (E6):**
+- D-P3 and D-P4 hold → "the 28-px results hold with a second backbone";
+- D-P3 fails → "the VQC's gain at 28 px is specific to the ResNet-18 features";
+- D-P4 fails → the sine result is stated as specific to ResNet-18 features.
+- D-P5 is reported as G-P5 is (entanglement).
+
+### 4. Re-execution and device
+
+As every part of Amendment 33: every run re-executed on its own device type and IDENTICAL; every run in which clipping acted re-executed without it; the analysis reported recorded and unclipped. Colab CPU, AMD EPYC 7B12; circuits 2 threads, classical 1. Shard key: `backbone=densenet121` (an optional axis, set only when it differs from the default), so every earlier run keeps its name.
+
+### 5. Cost
+
+**Basis (measured in stage 1's re-execution, 28 px, Colab CPU):** about 300 circuit runs per session-hour (4 processes × 2 threads; 1,600 runs in about 5 hours) and about 1,900 classical runs per session-hour (8 × 1; 1,600 runs in about 50 minutes). The older pilot basis (about 100 circuit runs per session-hour, §11) was slower; if the first stage-3 runs are slower than 300, this table is revised. A head trains on cached features, so a run costs about the same at 28 and at 224. Re-execution doubles each count.
+
+| Setting | Circuit runs | Classical runs | Session-hours, with re-execution |
+|---|---|---|---|
+| E6 (VQC: tuning 360 + 800; no-CNOT: tuning 360 + 800; PCA-VQC 800) | 3,120 | ~4,700 | ~26, plus feature extraction |
+| E5 (the same arms) | 3,120 | ~4,700 | ~26, plus feature extraction |
+
+**Not yet measured:** feature extraction. E6 feeds 224-px (upsampled) inputs to DenseNet, so it costs as much per image as E5. It is timed on PathMNIST before any stage-3 launch, and this table is revised then.
+
+### 6. Order, and no cuts planned
+
+**Order:** Amendment 35 Part A → E6 → E1 → E2 → E5. E3 and E4 are done.
+
+**No cut is planned now.** Every arm above is meant to run. If time does run short, a cut is decided then, from run times only and never from any result, and recorded here with its date and reason. A cut setting is named in the paper as not run. This replaces the cut orders of Amendment 33 (§11) and Amendment 35.
+
+### 7. What it changes in the paper
+
+The "Generality" section reports E6 first, beside the main study, because it is the direct test of the 28-px result. E1, E2 and E5 follow.
+
+**Approved** by the PI on 11 December 2026, before any code or run for it.
