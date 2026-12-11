@@ -3467,3 +3467,76 @@ No selection lies on the edge of its family, so no extension was run.
 At 1e-5 all 2,400 runs pass; the largest difference is 6.5e-6. The effect on the measured cross-entropies is of the same order, far below any difference R1 can detect.
 
 **Approved** by the PI on 11 December 2026. Code: `scripts/r1_fit_gap.py` (`TOL`). Each run's status is judged from its stored difference, so nothing was rebuilt again.
+
+## Amendment 35 — written 11 December 2026, after Amendment 33's stage-1 results and before any code or run for it. Testing the periodic-head finding on runs it has not seen.
+
+**Why.** Stage 1 of Amendment 33 found, by looking at data (exploratory):
+- a 24-parameter matched head with a **sine** activation beats the GELU matched head: +0.0269 [+0.0173, +0.0369] at n = 5, and +0.0101 [+0.0010, +0.0197] without BloodMNIST. It also beats the VQC at every n.
+- the VQC **without CNOTs** beats the full VQC at every n: +0.0266 at n = 5 and +0.0166 at n = 100.
+
+Two tests, fixed here before they run, decide whether either can be reported as more than exploratory.
+
+### Part A — fresh-seed replication at 28 px
+
+**Design.**
+- **Seeds:** 40 new seeds, 70001–70040. The code stops if any of them appears in any earlier seed list: confirmatory, tuning, `ALL_SEEDS` or otherwise.
+  - Each seed draws a new n-shot training subset and a new initialisation. The test images are the same, so this is a replication across draws, not a new test set. The paper says so.
+- **Arms:**
+  - `quantum_vqc`, `matched_param_fullrank`, `matched_sine`;
+  - each at a learning rate of 1e-2, as already tuned (Amendment 3a; Amendment 33 for `matched_sine`);
+  - weight decay 1e-4, the squash, d = 4;
+  - frozen 28-px ResNet-18 features, cached for the new seeds exactly as before;
+  - the study's epochs, patience and checkpoint rule.
+  - Nothing is re-tuned.
+- **Device:** Colab CPU, AMD EPYC 7B12, with circuits on 2 threads and classical heads on 1, as recorded in stage 1.
+- **Why these arms.** The claim under test is that a classical periodic head reproduces the gain. The original gain itself (VQC − matched) is replicated alongside, because it rests on one dataset and its replication is informative either way.
+
+**Hypotheses, all at n = 5.** H1 and H3 form the confirmatory family: BH over m = 2, two-sided α = 0.05.
+- **H1:** sine − matched > 0. *Prediction: holds.* Basis: the stage-1 interval excludes zero with and without BloodMNIST.
+- **H3:** VQC − matched > 0, a replication of the original Δ(5). *Prediction: holds, with real risk.* Without BloodMNIST it was +0.0048 [−0.0066, +0.0160]. A failure is reported with the same prominence as a success.
+- **H2** (non-inferiority, outside the BH family; margin fixed now): the upper 95% bound of VQC − sine is below +0.005. *Prediction: holds.*
+
+**Statistic.** The study's nested bootstrap (`14_exploratory_table`'s engine): B = 2000, paired on dataset, n and seed, equal weight per cell.
+
+**Secondary rows (descriptive):** every n, per dataset, without BloodMNIST, and slopes.
+
+**Wording.**
+- H1 holds → "replicated on fresh seeds: a 24-parameter classical head with a sine activation outperforms the GELU matched head at n = 5".
+- H1 fails → the periodic-head result stays exploratory, and the paper says it did not replicate.
+- H3 is reported either way, beside the original Δ(5).
+
+**Re-execution:**
+- every run is re-executed on its own device type and must be IDENTICAL;
+- every run in which clipping acted is re-executed without it;
+- the analysis is reported recorded and unclipped.
+
+### Part B — stage 3 (E1, E2) gains two arms
+
+**Arms added to E1 and E2** (learned projection only): `matched_sine` and `quantum_vqc_nocnot`. Each setting tunes their learning rate with the study's rule: the same grid and the same tuning seeds.
+
+**Predictions** (each of E1, E2; BH within each analysis, m = 5):
+- **G-P4:** sine − matched at n = 5 has its interval above zero.
+- **G-P5:** at no n does no-CNOT − VQC have its interval below zero.
+- **G-P6** (descriptive): VQC − sine at n = 5 has a point estimate ≤ 0.
+
+Amendment 33's G-P1 to G-P3 are unchanged.
+
+### Cost
+
+**Basis.** In stage 1's re-execution, one Colab session (4 processes × 2 threads) ran about 300 circuit runs per hour, over all four datasets, PathMNIST included: 1,600 runs of `43_new_arms` in about 5 hours.
+
+| Part | Circuit runs | Classical runs | Session-hours, with re-execution |
+|---|---|---|---|
+| A | 800 | 1,600 | ~6, plus the new-seed feature caches |
+| B, no-CNOT (2 settings × (360 tuning + 800)) | 2,320 | – | ~16 |
+| B, sine (2 settings × about 1,160) | – | about 2,320 | ~2 |
+
+The time to build a feature cache for the new seeds is not yet measured. It is timed on PathMNIST n = 100 before Part A launches, and this estimate is revised then.
+
+### Order and cuts
+
+**Order:** Part A first, then E1 with both new arms, then E2. The run deadline stays 17 January 2027.
+
+**Cut order if time runs out:** E5, then no-CNOT in E2, then no-CNOT in E1. Every cut is recorded here with its date.
+
+**Approved** by the PI on 11 December 2026, before any code or run for it.
