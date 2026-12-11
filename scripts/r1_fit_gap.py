@@ -31,14 +31,19 @@ weights and predictions kept the same way), and the R_ run everywhere else -
 the rule of analyse_replay.py and build_unclipped_view.py. Each rebuilt run is
 checked against the predictions of the record it was rebuilt from.
 
-INTEGRITY CHECK (Amendment 33, section 2, fixed 9 December)
------------------------------------------------------------
+INTEGRITY CHECK (Amendment 33, section 2; tolerance changed by Amendment 34)
+---------------------------------------------------------------------------
 Each rebuilt run must reproduce the test probabilities stored by its
-re-execution to within 1e-6 (largest absolute difference). If any run does
-not, R1 STOPS: `summary` refuses to compute anything and prints the mismatches.
-The tolerance is the plan's; it is not relaxed here. (Amendment 22 used 1e-5
-for the same check, citing float32 storage; if 1e-6 fails for that reason, a
-dated amendment is needed before R1 is reported.)
+re-execution (largest absolute difference). If any run does not, R1 STOPS:
+`summary` refuses to compute anything and prints the mismatches.
+Amendment 33 fixed the tolerance at 1e-6. On 11 December 2026, before any R1
+statistic existed, 996 of 2,400 runs exceeded it (median 7.8e-7, largest
+6.5e-6): the stored probabilities were computed on the GPU of the re-execution
+and the rebuild runs on CPU, so float32 sums round differently. Amendment 34
+sets 1e-5, the tolerance Amendment 22 used for the same check. A wrong weight
+file or a wrong model gives differences many orders larger.
+The status of each run is judged in `summary` from its stored difference, so
+the tolerance applies without rebuilding anything.
 
 MEASURES AND STATISTICS (section 2; the details below fixed 10 December, before any number)
 ------------------------------------------------------------------------------------------
@@ -78,7 +83,7 @@ import codeat                                          # noqa: E402
 
 NS_REC, NS_PRED, NS_UNC = "R_01_frozen_tuned", "01_frozen_tuned", "U_01_frozen_tuned"
 ARMS = ("quantum_vqc", "matched_param_fullrank", "fourier_rff")
-TOL = 1e-6
+TOL = 1e-5            # Amendment 34 (11 December 2026); 1e-6 in Amendment 33
 B = 2000
 REGIMES = (5, 10, 20, 50, 100)
 DATASETS = ("breastmnist", "pneumoniamnist", "bloodmnist", "pathmnist")
@@ -343,6 +348,10 @@ def summary(unclipped=False):
     print("R1 WITHOUT CLIPPING (U_ runs where clipping acted)" if unclipped else "R1 (recorded runs)")
     with open(PER_RUN, encoding="utf-8") as f:
         per = json.load(f)
+    for e in per.values():               # judged here, so the tolerance is the current one
+        d = e.get("integrity_max_abs_prob_diff")
+        if d is not None and (e["status"] == "ok" or e["status"].startswith("integrity check failed")):
+            e["status"] = "ok" if d <= TOL else f"integrity check failed ({d:.2e} > {TOL:.0e})"
     bad = {k: e for k, e in per.items() if e.get("status") != "ok"}
     print(f"R1: {len(per)} runs rebuilt; {len(per) - len(bad)} pass the integrity check (|diff| <= {TOL:.0e})")
     if bad:

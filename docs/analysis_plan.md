@@ -3446,3 +3446,24 @@ No selection lies on the edge of its family, so no extension was run.
 - On synthetic data the reused and fully recomputed caches were identical for all 14 groups.
 - The recorded pass, already running at `f2a321ef`, is kept as it is; its cache is copied to Drive when it finishes.
 - R1's per-run file and summary, and the C1 sensitivity's replicates, are written straight to Drive (`A33_RESULTS_DIR`, `--cache-dir`), for the same reason.
+
+## Amendment 34 — written 11 December 2026, after R1's integrity check and before any R1 statistic. R1's integrity tolerance.
+
+**What happened.** R1 (Amendment 33, section 2) rebuilds each run of `01_frozen_tuned` from the weights of its re-execution, `R_01_frozen_tuned`, and requires the rebuilt model to reproduce the stored test probabilities within 1e-6.
+- All 2,400 runs were rebuilt on Colab CPU with the code of their own commits.
+- 1,404 were within 1e-6. 996 were not.
+- Over all runs the largest absolute difference had a median of 7.8e-7 and a maximum of 6.5e-6.
+- By the rule, R1 stopped. No R1 statistic was computed.
+
+**Why.** The stored probabilities were computed on the GPU of the re-execution, and the rebuild runs on CPU. In float32 the two devices sum in a different order, which moves probabilities by about 1e-7 to 1e-5. A wrong weight file, a wrong model or a wrong commit gives differences many orders larger. So the check still shows that every rebuilt model is the trained one. The tolerance of 1e-6 did not allow for the change of device.
+
+**Change.** The tolerance becomes **1e-5**, the value Amendment 22 used for the same check on runs stored from the same cached features (`R_15`, `R_16`).
+
+**Unchanged:**
+- R1 still stops if any run fails; failing runs are not excluded.
+- The measures, statistics, predictions and their thresholds.
+- The unclipped version.
+
+At 1e-5 all 2,400 runs pass; the largest difference is 6.5e-6. The effect on the measured cross-entropies is of the same order, far below any difference R1 can detect.
+
+**Approved** by the PI on 11 December 2026. Code: `scripts/r1_fit_gap.py` (`TOL`). Each run's status is judged from its stored difference, so nothing was rebuilt again.
