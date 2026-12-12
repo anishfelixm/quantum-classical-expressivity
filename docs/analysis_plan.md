@@ -3684,3 +3684,37 @@ The predictions are those of Amendments 33, 35 and 36: G-P1 to G-P5 for E1, E2 a
 Decided on the recorded runs; the analysis without clipping is reported beside, with the same bootstrap draws. Every stage-3 result is exploratory.
 
 **Approved** by the PI on 12 December 2026 (10:59 IST), before any stage-3 run.
+
+## Amendment 38 — written 12 December 2026: clinical metrics and cost (descriptive; no new training)
+
+**Why.** Medical-imaging reviewers expect more than AUC: sensitivity, specificity, balanced accuracy and calibration. Matched-control papers (Duong et al. 2026) also report the cost of each model. Both can be computed from what every run already saved (test probabilities, labels, wall time), so no run is added. Some of the underlying AUC results have been seen, so everything here is **descriptive and exploratory**. The definitions are fixed now, before any of these numbers is computed.
+
+### 1. Clinical metrics, from the saved test predictions
+
+Computed on each run's test split, with the predicted class as the arg-max of the probabilities (no threshold is tuned, so nothing is chosen on test data).
+
+| Metric | Datasets | Definition |
+|---|---|---|
+| Sensitivity, specificity | BreastMNIST, PneumoniaMNIST | Positive class = the disease: "malignant" (BreastMNIST label 0) and "pneumonia" (PneumoniaMNIST label 1), read from `medmnist.INFO` and checked by name |
+| Balanced accuracy | all four | The mean of the per-class recalls |
+| Macro F1 | all four | The mean of the per-class F1 scores |
+| Expected calibration error (ECE) | all four | Top-label confidence, 15 equal-width bins, weighted by bin size |
+| Brier score | all four | The mean over images of the squared error between the probability vector and the one-hot label |
+
+**Contrasts:** the same pairs as the AUC analyses, each at n = 5–100:
+- the main result, VQC − matched (`01_frozen_tuned`, the confirmatory seeds);
+- Amendment 35 Part A: sine − matched, VQC − matched, VQC − sine (`44_fresh_seeds`);
+- stage 3: the six contrasts of each setting (Amendment 37).
+
+**Statistics:** the study's nested bootstrap design (seeds, then test images, within each dataset and n; equal weight per cell; B = 2000), in a script of its own. Estimates and 95% intervals only: no p-values, no BH, no prediction.
+
+### 2. Cost, from the saved wall times
+
+The main runs (`01_frozen_backbone_ablation.py`) do not record their training time; the tuning runs (`09_lr_selection.py`) do (`wall_time`), for every arm they tune, at n = 5, 20 and 100. So the cost table comes from the tuning namespaces: the stage-3 ones (all five learned-projection arms, Colab CPU) and `42_lr_new_arms`. For every arm: the median training time per run, per dataset and n and over all its runs, with the head's and the whole model's parameter counts, and core-seconds (time × threads; 2 for circuit arms, 1 for classical ones, the protocol's rule). Times are compared only **within one namespace** (one device and thread rule). The backbone's cost, the same for every arm, is not included.
+
+### 3. Not done, and why (stated as limitations in the paper)
+- **Real quantum hardware:** not feasible in time. Every result is simulated, noise included (`07_hardware_noise.py`).
+- **Fine-tuned backbones and other image types (for example 3D scans):** each is a study of its own.
+- **Full data:** already in the study (`17_fulldata`, exploratory); not repeated.
+
+**Approved** by the PI on 12 December 2026 (18:20 IST), before any of these numbers was computed. (Section 2 names its source precisely: the wall times are those of the tuning runs, the only runs that record one.)
