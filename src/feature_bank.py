@@ -286,7 +286,9 @@ def build_split(dataset, split, backbone, imgsize, extractor, imgs, labels, npz_
             "weights_url": getattr(extractor, "weights_url", None),
             "npz": os.path.basename(npz_path), "npz_sha256": sha256_file(npz_path, remember=True),
             "labels_sha1": hashlib.sha1(np.ascontiguousarray(labels).tobytes()).hexdigest(),
-            "torch": torch.__version__, "torchvision": torchvision.__version__,
+            # str(): torch.__version__ is a TorchVersion object, which torch.load(weights_only=True)
+            # refuses to unpickle (found by the Colab gate, 12 December 2026).
+            "torch": str(torch.__version__), "torchvision": str(torchvision.__version__),
             "cpu": _cpu(), "threads": threads, "batch_size": config.BATCH_SIZE, "chunk": CHUNK,
             "seconds": round(seconds, 1), "git_sha": config.git_sha(),
             "built": time.strftime("%Y-%m-%dT%H:%M:%S"),
