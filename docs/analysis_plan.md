@@ -3625,3 +3625,62 @@ As every part of Amendment 33: every run re-executed on its own device type and 
 The "Generality" section reports E6 first, beside the main study, because it is the direct test of the 28-px result. E1, E2 and E5 follow.
 
 **Approved** by the PI on 11 December 2026, before any code or run for it.
+
+## Amendment 37 — written 12 December 2026, before any stage-3 run (no stage-3 result exists)
+
+**Why.** Stage 3 needs two things the plan does not yet say: how its features are computed, and a check that its inputs are not stuck at the edge of the squash. Nothing here changes a test, a prediction or a rule of Amendments 33, 35 or 36.
+
+### 1. Feature banks
+
+**The problem.** The study's per-seed cache runs the backbone on every image a run uses, the whole test split included, for every seed. One PathMNIST cache took 244 s with ResNet-18 on Colab CPU (Amendment 35, role T). ViT-B/16 costs about ten times more per image, so this route would take weeks.
+
+**The method.** For stage 3, each image of each split passes **once** through the frozen backbone (`src/feature_bank.py`). Each run then takes the rows of its own images:
+- the images are chosen by `split_indices`, the function `get_loaders` itself uses (moved out of it unchanged; a test compares it with a copy of the previous code);
+- the training rows are in the order the per-seed cache stores them (the training loader's first-epoch order);
+- the image-to-input pipeline is the study's own (`GPUBatches`, no shuffling, no augmentation), in batches of 32.
+
+A frozen backbone in evaluation mode maps an image to the same features in any subset, so the only possible difference is floating-point summation order inside a batch.
+
+**The gate, before any stage-3 run.** On the study's own setting (ResNet-18, 28 px), features taken from a bank are compared with Amendment 35's per-seed caches, for every dataset and n and four seeds (80 caches). They must have the same meta, the same labels in the same order, the same shapes, and features within 1e-5 (Amendment 34's tolerance). **If the gate fails, no stage-3 run starts.**
+
+**Also recorded with every bank file:** the SHA-256 of the image file read; a second extraction of 256 random images, in other batches (7 images) on other threads (2), with the largest difference; and, at 224 px, a check that the study's upsampling (bilinear to 224) leaves a 224-px image unchanged.
+
+### 2. Saturation of the squash (descriptive)
+
+**Why.** The projection feeds (π/2)·tanh. A larger backbone could push the four inputs to ±π/2 more often. Then a null result could mean "the inputs are stuck", not "there is no gain".
+
+**What is reported**, with the measures of `17_latent_saturation.py` (E8): for each latent coordinate, the share of test images with |(π/2) tanh(z)| > 0.95·π/2; and n_active, the number of coordinates with a share below 0.5.
+- **Frozen PCA projection:** before any run. It is fixed per dataset and setting, so it is computed from the pool and the test features, for every setting and for the study's own.
+- **Learned projection:** after the runs, from the weights saved by the re-execution, for every run at n = 5 and n = 100, per arm.
+
+It is reported beside the predictions of each setting. **It decides nothing:** no test, no threshold.
+
+### 3. Runs, in the order of Amendment 36
+
+| Setting | Backbone, images | Tuning namespace | Run namespace |
+|---|---|---|---|
+| E6 | DenseNet-121, 28 px | `51_e6_tune` | `52_e6` |
+| E1 | ResNet-18, 224 px | `45_e1_tune` | `46_e1` |
+| E2 | ViT-B/16, 224 px | `47_e2_tune` | `48_e2` |
+| E5 | DenseNet-121, 224 px | `49_e5_tune` | `50_e5` |
+
+- **Keys:** `bb` (backbone) and `img` (image size), each only when set, so every earlier run keeps its name.
+- **Tuning:** `09_lr_selection.py` unchanged (the same 6 rates, tuning seeds 90001–90005, n = 5, 20, 100, mean validation AUC), per setting, for the five learned-projection arms. The frozen-PCA arms take the rate of their learned arm (Amendment 16(a)). Amendment 33's edge rule applies: one point further, 1e-4 below 3e-4 and 3e-1 above 1e-1.
+- **Runs:** the 40 confirmatory seeds, n = 5–100, d = 4, training curves saved. Colab CPU, AMD EPYC 7B12; circuits 2 threads, classical heads 1.
+- **Re-execution:** every tuning and main run re-executed and IDENTICAL; every run in which clipping acted re-executed without it.
+
+### 4. The analysis of each setting (fixed now)
+
+Six contrasts, each over n = 5–100, BH within each (m = 5), with the study's nested bootstrap (B = 2000):
+1. VQC − matched, learned projection (Δ(n));
+2. VQC − matched, frozen PCA projection;
+3. VQC − sine–cosine model;
+4. sine − matched;
+5. no-CNOT − VQC;
+6. VQC − sine.
+
+The predictions are those of Amendments 33, 35 and 36: G-P1 to G-P5 for E1, E2 and E5 (G-P6 for E1 and E2), and D-P1 to D-P5 for E6. They are read with Amendment 33's conventions: "interval above zero" means a lower bound above 0; "below zero", an upper bound below 0; "not positive", a lower bound at or below 0. Contrast 6 is descriptive where no prediction names it.
+
+Decided on the recorded runs; the analysis without clipping is reported beside, with the same bootstrap draws. Every stage-3 result is exploratory.
+
+**Approved** by the PI on 12 December 2026 (10:59 IST), before any stage-3 run.
