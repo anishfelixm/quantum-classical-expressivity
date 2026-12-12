@@ -321,3 +321,41 @@ def test_saturation_definition_is_17s():
     z = np.random.default_rng(4).uniform(-1.6, 1.6, size=(500, 4))
     assert sat.saturation(z, np.pi / 2) == s17.saturation(z, np.pi / 2)
     assert sat.BOUNDARY == s17.BOUNDARY
+
+
+# ------------------------------------------------------------------ 7. clinical metrics (Amendment 38)
+def test_clinical_metrics_by_hand():
+    cm = _load(os.path.join(SCRIPTS, "clinical_metrics.py"), "clin_t")
+    rng = np.random.default_rng(8)
+    for C, ds in ((2, "pneumoniamnist"), (2, "breastmnist"), (8, "bloodmnist")):
+        y = rng.integers(0, C, 300)
+        y[:C] = np.arange(C)
+        P = rng.dirichlet(np.ones(C), size=(3, 300)).astype(np.float32)
+        pos = {"breastmnist": 0, "pneumoniamnist": 1}
+        got = cm.metrics(y, P, ds, pos)
+        for s in range(3):
+            p, pred = P[s].astype(np.float64), P[s].argmax(1)
+            rec = [np.mean(pred[y == c] == c) for c in range(C)]
+            f1 = []
+            for c in range(C):
+                tp = np.sum((pred == c) & (y == c)); fp = np.sum((pred == c) & (y != c)); fn = np.sum((pred != c) & (y == c))
+                f1.append(2 * tp / (2 * tp + fp + fn) if (2 * tp + fp + fn) else np.nan)
+            conf, ok = p.max(1), pred == y
+            ece = 0.0
+            for b in range(15):
+                m = (conf >= b / 15) & ((conf < (b + 1) / 15) if b < 14 else (conf <= 1))
+                if m.any():
+                    ece += m.mean() * abs(ok[m].mean() - conf[m].mean())
+            brier = np.mean(((p - np.eye(C)[y]) ** 2).sum(1))
+            want = [rec[pos[ds]] if ds in pos else np.nan, rec[1 - pos[ds]] if ds in pos else np.nan,
+                    np.mean(rec), np.nanmean(f1), ece, brier]
+            assert np.allclose(got[s], want, equal_nan=True, atol=1e-9), (ds, got[s], want)
+    try:
+        from sklearn.metrics import balanced_accuracy_score, f1_score
+        y = rng.integers(0, 4, 200); y[:4] = np.arange(4)
+        P = rng.dirichlet(np.ones(4), size=(1, 200))
+        g = cm.metrics(y, P, "x", {})[0]
+        assert abs(g[2] - balanced_accuracy_score(y, P[0].argmax(1))) < 1e-12
+        assert abs(g[3] - f1_score(y, P[0].argmax(1), average="macro")) < 1e-12
+    except ImportError:
+        pass

@@ -46,6 +46,11 @@
   `scripts/analyse_stage3.py` (the six contrasts and the predictions of each
   setting, recorded and without clipping) and `scripts/stage3_saturation.py`
   (learned-projection saturation, descriptive); notebook roles SAT and X.
+- **Amendment 38** (approved 12 December): clinical metrics (sensitivity,
+  specificity, balanced accuracy, macro F1, ECE, Brier) from the saved test
+  predictions, and a cost table from the tuning runs' wall times; descriptive.
+  `scripts/clinical_metrics.py`, `scripts/cost_table.py`; notebook role CL, and
+  role X adds each setting's clinical metrics.
 - **Namespaces:** `33_pilot` (never analysed), `40_reg_tuning`, `40_reg_quick`
   (never analysed), `41_reg_main`, `42_lr_new_arms`, `43_new_arms`; on Drive
   under `QML-backup-run/a33/`.
