@@ -251,3 +251,73 @@ def test_same_image_gate():
         assert not g["passes"]
         g = s3.gate_split("x", "test", i28, y, big, (y + 1) % 3)
         assert not g["passes"] and not g["same_labels"]
+
+
+# ------------------------------------------------------------------ 6. the analysis (package 2)
+def _a3():
+    return _load(os.path.join(SCRIPTS, "analyse_stage3.py"), "analyse_stage3_t")
+
+
+def test_side_predicates_pick_only_their_own_runs():
+    a3 = _a3()
+    seed = config.CONFIRMATORY_SEEDS[0]
+    E6, E1 = a3.setting("E6"), a3.setting("E1")
+    base = {"dataset": "pathmnist", "regime": "5", "dim": 4, "seed": seed, "fp": "all", "aug": 0}
+    vqc = dict(base, arm="quantum_vqc", lrh="1e-02", lrq="1e-02", bb="densenet121")
+    w = a3.want("quantum_vqc", False, 1e-2, E6)
+    assert w(vqc)
+    assert not w(dict(vqc, lrq="3e-02")) and not w(dict(vqc, lrh="3e-02"))
+    assert not w({k: v for k, v in vqc.items() if k != "bb"})            # the study's setting
+    assert not w(dict(vqc, img=224)) and not w(dict(vqc, bb="vit_b16"))
+    assert not w(dict(vqc, bn="pca")) and a3.want("quantum_vqc", True, 1e-2, E6)(dict(vqc, bn="pca"))
+    assert not w(dict(vqc, wd="1e-03")) and not w(dict(vqc, seed=70001)) and not w(dict(vqc, aug=1))
+    e1 = dict(base, arm="matched_sine", lrh="1e-02", img=224)
+    assert a3.want("matched_sine", False, 1e-2, E1)(e1)
+    assert not a3.want("matched_sine", False, 1e-2, E1)(dict(e1, bb="resnet18_l3"))
+    assert not a3.want("matched_sine", False, 1e-2, E1)({k: v for k, v in e1.items() if k != "img"})
+
+
+def test_stage3_predictions_follow_the_amendments():
+    a3 = _a3()
+
+    def rows(S, values):
+        out = []
+        for short, by_n in values.items():
+            for n, (est, lo, hi) in by_n.items():
+                out.append({"analysis": a3.group_name(S, short), "row": f"n={n}",
+                            "estimate": est, "ci_lo": lo, "ci_hi": hi, "p": 0.01})
+        out.append({"analysis": a3.group_name(S, "learned"), "row": "n=5", "subset": "x",
+                    "estimate": -9, "ci_lo": -9, "ci_hi": -9, "p": 1})       # a subset row is ignored
+        return out
+
+    good = {"pca": {5: (0.01, 0.0, 0.02)},                   # lower bound exactly 0: "not positive" holds
+            "vqc_vs_fourier": {50: (-0.02, -0.03, -0.001), 100: (-0.02, -0.03, -0.01)},
+            "learned": {5: (0.001, -0.01, 0.01)},
+            "sine_vs_matched": {5: (0.02, 0.001, 0.04)},
+            "nocnot_vs_vqc": {n: (0.0, -0.01, 0.0 if n == 5 else 0.01) for n in (5, 10, 20, 50, 100)},
+            "vqc_vs_sine": {5: (0.0, -0.01, 0.01)}}
+    E6, E2, E5 = a3.setting("E6"), a3.setting("E2"), a3.setting("E5")
+    ev = a3.evaluate(rows(E6, good), E6)
+    assert sorted(ev) == ["D-P1", "D-P2", "D-P3", "D-P4", "D-P5"] and all(e["holds"] for e in ev.values())
+    ev = a3.evaluate(rows(E2, good), E2)
+    assert sorted(ev) == ["G-P1", "G-P2", "G-P3", "G-P4", "G-P5", "G-P6"] and all(e["holds"] for e in ev.values())
+    assert "G-P6" not in a3.evaluate(rows(E5, good), E5)
+    bad = dict(good, pca={5: (0.03, 0.001, 0.05)},
+               vqc_vs_fourier={50: (-0.02, -0.03, -0.01), 100: (-0.01, -0.03, 0.0)},
+               learned={5: (0.0, -0.01, 0.01)}, sine_vs_matched={5: (0.02, 0.0, 0.04)},
+               nocnot_vs_vqc={n: (-0.02, -0.03, -0.001 if n == 50 else 0.01) for n in (5, 10, 20, 50, 100)},
+               vqc_vs_sine={5: (0.001, -0.01, 0.01)})
+    ev = a3.evaluate(rows(E2, bad), E2)
+    assert not any(e["holds"] for e in ev.values())
+    assert any("FAILS" in w for w in a3.wording(E2, ev))
+    ev6 = a3.evaluate(rows(E6, bad), E6)
+    assert "the VQC's gain at 28 px is specific to the ResNet-18 features" in a3.wording(E6, ev6)
+
+
+def test_saturation_definition_is_17s():
+    _torch_or_skip()
+    s17 = _load(os.path.join(SRC, "17_latent_saturation.py"), "sat17")
+    sat = _load(os.path.join(SCRIPTS, "stage3_saturation.py"), "sat_s3")
+    z = np.random.default_rng(4).uniform(-1.6, 1.6, size=(500, 4))
+    assert sat.saturation(z, np.pi / 2) == s17.saturation(z, np.pi / 2)
+    assert sat.BOUNDARY == s17.BOUNDARY

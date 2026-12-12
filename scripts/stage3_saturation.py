@@ -1,0 +1,203 @@
+"""
+STAGE 3 - SATURATION OF THE LEARNED PROJECTION (Amendment 37, section 2). Descriptive.
+
+    python scripts/stage3_saturation.py --setting E6 --out-dir <drive>/saturation --part 1/8
+    python scripts/stage3_saturation.py --setting E6 --out-dir <drive>/saturation --summary-only
+
+Written on 12 December 2026, before any stage-3 run.
+
+WHAT
+----
+For every run of the setting at n = 5 and n = 100 (every arm, learned and
+frozen-PCA projection), the trained model is rebuilt from the weights its
+re-execution saved (namespace C_<runs>, scripts/recorders.py), its test
+features are taken from the setting's feature bank, and the four angles the
+head receives, (pi/2) tanh(z), are measured with the definitions of
+17_latent_saturation.py (E8):
+
+    near_boundary_j = share of test images with |angle_j| > 0.95 (pi/2)
+    n_active        = number of coordinates with near_boundary_j < 0.5
+
+WHY
+---
+A larger backbone could push the inputs of the squash to its ends more often;
+a null result would then mean "the inputs are stuck", not "there is no gain".
+Reported beside the setting's predictions. It decides nothing: no test, no
+threshold (Amendment 37).
+
+INTEGRITY
+---------
+A rebuilt model counts only if it reproduces the test probabilities its
+re-execution stored within 1e-5 (Amendment 34's tolerance); otherwise the run
+is listed with its status and left out of the means.
+"""
+import argparse
+import glob
+import json
+import os
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "src"))
+sys.path.insert(0, HERE)
+import config                                                    # noqa: E402
+
+BOUNDARY = 0.95                    # 17_latent_saturation.py
+TOL = 1e-5
+REGIMES = ("5", "100")
+
+
+def saturation(z, scale):
+    """17_latent_saturation.saturation, copied (tests/test_stage3.py checks they agree)."""
+    near = (np.abs(z) > BOUNDARY * scale).mean(axis=0)
+    q75, q25 = np.percentile(z, [75, 25], axis=0)
+    return {"near_boundary": [float(x) for x in near],
+            "iqr": [float(x) for x in (q75 - q25)],
+            "std": [float(x) for x in z.std(axis=0)],
+            "n_active": int((near < 0.5).sum())}
+
+
+def label_of(k):
+    return f"{k['arm']}{' (frozen PCA)' if str(k.get('bn')) == 'pca' else ''} n={k['regime']}"
+
+
+def out_file(out_dir, ns, part=None):
+    return os.path.join(out_dir, f"stage3_saturation_{ns}" + (f".part{part}" if part else "") + ".json")
+
+
+def run(S, out_dir, part):
+    import torch
+    import inspect
+    import shards
+    from data.medmnist_loader import num_classes_of
+    from models.registry import build_arm
+    import importlib
+    m01 = importlib.import_module("01_frozen_backbone_ablation")
+    ns, cns = S["runs"], "C_" + S["runs"]
+    i, K = (int(x) for x in part.split("/"))
+    recs = sorted((r for r in shards.load_all(cns) if str(r["keys"]["regime"]) in REGIMES),
+                  key=lambda r: shards.shard_name(ns, **r["keys"]))
+    mine = recs[i - 1::K]
+    path = out_file(out_dir, ns, f"{i}of{K}")
+    done = {}
+    if os.path.exists(path):
+        with open(path) as f:
+            done = json.load(f)
+    accepted = inspect.signature(build_arm).parameters
+    dev = config.DEVICE
+    t0 = time.time()
+    print(f"SATURATION {S['name']} | {cns} | part {part}: {len(mine)} runs, {len(done)} done", flush=True)
+    for j, r in enumerate(mine, 1):
+        k = r["keys"]
+        name = shards.shard_name(ns, **k)
+        if name in done:
+            continue
+        e = {"label": label_of(k), "dataset": k["dataset"], "seed": int(k["seed"])}
+        rr = r.get("recorded") or {}
+        wfile = os.path.join(config.ARTIFACT_ROOT, rr.get("weights_file", ""))
+        if not rr.get("weights_file") or not os.path.exists(wfile):
+            done[name] = dict(e, status="no weights file")
+            continue
+        seed, C, c = int(k["seed"]), num_classes_of(k["dataset"]), r.get("config", {})
+        bb = str(k["bb"]) if "bb" in k else None
+        img = int(k["img"]) if "img" in k else None
+        config.set_determinism(seed)
+        args = dict(n_layers=c.get("n_layers"), seed=seed, build_backbone=False,
+                    use_tanh=c.get("use_tanh"), angle_scale=c.get("angle_scale"),
+                    bottleneck_policy=c.get("bottleneck_policy"), head_rank=c.get("head_rank"))
+        args = {a: v for a, v in args.items() if a in accepted and v is not None}
+        if bb is not None:
+            args["feature_dim"] = config.FEATURE_DIMS[bb]
+        model = build_arm(k["arm"], d=4, num_classes=C, **args).to(dev)
+        if c.get("bottleneck_policy") == "pca":
+            model.fit_bottleneck(m01.get_pool_features(k["dataset"], backbone=bb, imgsize=img))
+        sd = torch.load(wfile, map_location=dev, weights_only=True)
+        missing = [n for n, p in model.named_parameters() if p.requires_grad and n not in sd]
+        unexpected = [n for n in sd if n not in model.state_dict()]
+        if missing or unexpected:
+            done[name] = dict(e, status="weights do not match the model", missing=missing, unexpected=unexpected)
+            continue
+        model.load_state_dict(sd, strict=False)
+        model.eval()
+        loaders, _ = m01.get_features(k["dataset"], str(k["regime"]), seed, bb, img)
+        with torch.no_grad():
+            logits, z = model.forward_from_features(loaders["test"].feats, return_latent=True)
+            P = torch.softmax(logits, dim=1).double().cpu().numpy()
+        stored, labels = shards.load_predictions(cns, **k)
+        if stored is None or stored.shape != P.shape:
+            done[name] = dict(e, status="no comparable stored predictions")
+            continue
+        diff = float(np.abs(np.asarray(stored, dtype=np.float64) - P).max())
+        e.update(integrity_max_abs_prob_diff=diff, angle_scale=float(model.angle_scale),
+                 status="ok" if diff <= TOL else f"integrity check failed ({diff:.2e} > {TOL:.0e})",
+                 **saturation(z.cpu().numpy(), float(model.angle_scale)))
+        done[name] = e
+        if j % 25 == 0 or j == len(mine):
+            _save(done, path)
+            rate = j / max(time.time() - t0, 1e-9)
+            print(f"  [{j}/{len(mine)}] {e['label']} {k['dataset']} s={seed} n_active {e.get('n_active')} "
+                  f"integrity {diff:.1e}  ({(len(mine) - j) / rate / 60:.0f} min left)", flush=True)
+        del model
+    _save(done, path)
+    print("done", flush=True)
+
+
+def _save(done, path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        json.dump(done, f, indent=0)
+    os.replace(path + ".tmp", path)
+
+
+def summary(S, out_dir):
+    ns = S["runs"]
+    done = {}
+    for p in sorted(glob.glob(out_file(out_dir, ns, "*of*"))):
+        with open(p) as f:
+            done.update(json.load(f))
+    from collections import Counter, defaultdict
+    status = Counter(e["status"].split(" (")[0] for e in done.values())
+    by = defaultdict(list)
+    for e in done.values():
+        if e["status"] == "ok":
+            by[e["label"]].append(e)
+    summ = {}
+    print(f"SATURATION, learned and frozen-PCA projections, {S['name']} ({ns}); descriptive (Amendment 37)")
+    print(f"runs: {dict(status)}")
+    for label in sorted(by):
+        es = by[label]
+        summ[label] = {"runs": len(es), "mean_n_active": float(np.mean([x["n_active"] for x in es])),
+                       "mean_near_boundary": [float(v) for v in np.mean([x["near_boundary"] for x in es], axis=0)],
+                       "share_all_four_active": float(np.mean([x["n_active"] == 4 for x in es]))}
+        s = summ[label]
+        print(f"  {label:44s} mean n_active {s['mean_n_active']:.2f}  all four active {s['share_all_four_active']:.2f}"
+              f"  ({s['runs']} runs)")
+    worst = max((e.get("integrity_max_abs_prob_diff") or 0.0) for e in done.values()) if done else None
+    out = out_file(out_dir, ns)
+    with open(out + ".tmp", "w") as f:
+        json.dump({"setting": S["name"], "summary": summ, "status": dict(status), "worst_integrity": worst,
+                   "boundary": BOUNDARY, "regimes": list(REGIMES), "git_sha": config.git_sha(),
+                   "note": "descriptive (Amendment 37); decides nothing"}, f, indent=1)
+    os.replace(out + ".tmp", out)
+    print(f"written: {out}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--setting", required=True, choices=["E6", "E1", "E2", "E5"])
+    ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--part", default="1/1")
+    ap.add_argument("--summary-only", action="store_true")
+    args = ap.parse_args()
+    S = dict(config.STAGE3_SETTINGS[args.setting], name=args.setting)
+    if not args.summary_only:
+        run(S, args.out_dir, args.part)
+    else:
+        summary(S, args.out_dir)
+
+
+if __name__ == "__main__":
+    main()

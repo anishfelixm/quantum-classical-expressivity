@@ -42,6 +42,10 @@
   Order: T, B28 (banks at 28 px and the bank gate), B224, S; then per setting
   (E6, E1, E2, E5) TQ+TC, TS, RQ+RC, LQ+LC, M. Drive: `QML-backup-run/stage3/`.
   The analysis (package 2) comes before any stage-3 run finishes.
+- **Stage 3, package 2 (12 December, before any stage-3 run):**
+  `scripts/analyse_stage3.py` (the six contrasts and the predictions of each
+  setting, recorded and without clipping) and `scripts/stage3_saturation.py`
+  (learned-projection saturation, descriptive); notebook roles SAT and X.
 - **Namespaces:** `33_pilot` (never analysed), `40_reg_tuning`, `40_reg_quick`
   (never analysed), `41_reg_main`, `42_lr_new_arms`, `43_new_arms`; on Drive
   under `QML-backup-run/a33/`.
