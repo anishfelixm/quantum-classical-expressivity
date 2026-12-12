@@ -87,6 +87,50 @@ SEEDS_BY_DIM = {4: ALL_SEEDS, 8: ALL_SEEDS, 16: ALL_SEEDS[:5]}
 # else reads this list, so no earlier run or default changes.
 FRESH_SEEDS = list(range(70001, 70041))
 
+# ---------------------------------------------------------------- stage 3
+# Amendments 33 (section 9), 35 (Part B), 36 and 37: the generality settings.
+# Nothing below is read by any earlier code path, so no earlier run, key or
+# default changes.
+#
+# A setting is (backbone, imgsize). The study's own setting is (None, None):
+# ResNet-18 cut after layer3, on 28 x 28 images upsampled to 224. A field enters
+# a run's shard key only when it is set (keys "bb" and "img"), the rule every
+# optional axis follows, so every earlier run keeps its name.
+#
+# Features for a stage-3 setting come from a FEATURE BANK: every image of every
+# split passed once through the frozen backbone (src/feature_bank.py). Each run
+# then takes the rows of its own subset, in the order the study's per-seed cache
+# would hold them. Why: a frozen backbone in evaluation mode maps an image to
+# the same features whichever subset it is in, and re-running ViT-B/16 on CPU
+# for every seed would take weeks. The equivalence with the per-seed caches is
+# checked on the study's own setting (scripts/stage3_checks.py --bank-gate).
+FEATURE_BANK = os.path.join(ARTIFACT_ROOT, "feature_bank")
+os.makedirs(FEATURE_BANK, exist_ok=True)
+
+BACKBONES = ("resnet18_l3", "densenet121", "vit_b16")
+DEFAULT_BACKBONE = "resnet18_l3"
+FEATURE_DIMS = {"resnet18_l3": 256, "densenet121": 1024, "vit_b16": 768}
+IMAGE_SIZES = (28, 224)
+DEFAULT_IMAGE_SIZE = 28
+
+# name -> backbone (None = default), imgsize (None = 28), tuning and run namespaces.
+STAGE3_SETTINGS = {
+    "E6": {"backbone": "densenet121", "imgsize": None,
+           "tune": "51_e6_tune", "runs": "52_e6"},
+    "E1": {"backbone": None, "imgsize": 224,
+           "tune": "45_e1_tune", "runs": "46_e1"},
+    "E2": {"backbone": "vit_b16", "imgsize": 224,
+           "tune": "47_e2_tune", "runs": "48_e2"},
+    "E5": {"backbone": "densenet121", "imgsize": 224,
+           "tune": "49_e5_tune", "runs": "50_e5"},
+}
+STAGE3_ORDER = ("E6", "E1", "E2", "E5")            # Amendment 36, section 6
+# Tuned per setting with the learned projection (09_lr_selection.py, its grid,
+# its tuning seeds). The frozen-PCA arms take the rate of their learned arm.
+STAGE3_TUNED_ARMS = ("quantum_vqc", "matched_param_fullrank", "fourier_rff",
+                     "matched_sine", "quantum_vqc_nocnot")
+STAGE3_PCA_ARMS = ("quantum_vqc", "matched_param_fullrank")
+
 VQC_LAYERS = 2                 # default depth
 VQC_LAYERS_PILOT = [1, 2, 4]   # depth sweep: manifold dim 3*L*d = 12/24/48
 VQC_LAYERS_SWEEP = [1, 2, 4, 8]  # 8 gives 96 params > the 81-dim span at d=4

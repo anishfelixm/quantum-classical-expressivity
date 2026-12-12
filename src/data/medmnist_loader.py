@@ -209,6 +209,48 @@ class GPUBatches:
         self.epoch += 1
 
 
+# ------------------------------------------------------------------ indices
+def split_indices(labels, dataset_name, n_per_class=None, seed=42, batch_size=None,
+                  full_data=False):
+    """
+    Which images of each split a run uses: the one place this is decided.
+
+    labels: {"train": array, "val": array, ...} of integer class labels.
+    Returns {"train", "val": index arrays (sorted), "train_counts",
+    "val_counts": realised per-class counts, "regime": the meta string}.
+
+    Moved out of get_loaders unchanged on 12 December 2026 (stage 3), so that a
+    feature bank (src/feature_bank.py) selects exactly the images the study's
+    per-seed caches hold, from labels alone. The random draws are the same calls
+    in the same order on the same generator, so every earlier subset is
+    unchanged; tests/test_stage3.py checks this against a copy of the previous
+    code.
+    """
+    batch_size = batch_size or config.BATCH_SIZE
+    num_classes = len(medmnist.INFO[dataset_name]["label"])
+    y_tr = np.asarray(labels["train"]).ravel()
+    y_va = np.asarray(labels["val"]).ravel()
+    rng = np.random.default_rng(seed)
+
+    if full_data:
+        cap = config.FULL_DATA_CAP.get(dataset_name)
+        tr_idx, tr_counts = _proportional(y_tr, cap, num_classes, rng)
+        va_idx = np.arange(len(y_va))
+        va_counts = np.bincount(y_va, minlength=num_classes).tolist()
+        regime = f"full(cap={cap})" if cap else "full"
+    else:
+        if n_per_class is None:
+            raise ValueError("n_per_class required when full_data=False")
+        tr_idx, tr_counts = _stratified(y_tr, n_per_class, num_classes, rng)
+        va_idx, va_counts = _stratified(
+            y_va, config.VAL_MULTIPLIER * n_per_class, num_classes, rng)
+        regime = f"{n_per_class}/class"
+
+    tr_idx = _drop_singleton(tr_idx, batch_size)
+    return {"train": tr_idx, "val": va_idx, "train_counts": tr_counts,
+            "val_counts": va_counts, "regime": regime}
+
+
 # ------------------------------------------------------------------ public
 def get_loaders(dataset_name: str,
                 n_per_class: int = None,
@@ -231,23 +273,10 @@ def get_loaders(dataset_name: str,
     y = {s: _labels_of(d) for s, d in splits.items()}
     x = {s: _raw_images(d) for s, d in splits.items()}
 
-    rng = np.random.default_rng(seed)
-
-    if full_data:
-        cap = config.FULL_DATA_CAP.get(dataset_name)
-        tr_idx, tr_counts = _proportional(y["train"], cap, num_classes, rng)
-        va_idx = np.arange(len(y["val"]))
-        va_counts = np.bincount(y["val"], minlength=num_classes).tolist()
-        regime = f"full(cap={cap})" if cap else "full"
-    else:
-        if n_per_class is None:
-            raise ValueError("n_per_class required when full_data=False")
-        tr_idx, tr_counts = _stratified(y["train"], n_per_class, num_classes, rng)
-        va_idx, va_counts = _stratified(
-            y["val"], config.VAL_MULTIPLIER * n_per_class, num_classes, rng)
-        regime = f"{n_per_class}/class"
-
-    tr_idx = _drop_singleton(tr_idx, batch_size)
+    s = split_indices(y, dataset_name, n_per_class, seed, batch_size, full_data)
+    tr_idx, tr_counts = s["train"], s["train_counts"]
+    va_idx, va_counts = s["val"], s["val_counts"]
+    regime = s["regime"]
 
     # Laterality matters for radiographs; see GPUBatches._augment.
     allow_hflip = dataset_name not in getattr(config, "NO_HFLIP_DATASETS", ())

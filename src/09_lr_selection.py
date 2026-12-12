@@ -96,6 +96,17 @@ its own rate for its own input, by this procedure, unchanged. The key gains
 notanh=1 only when the flag is set, so every earlier run keeps its name.
 
     python src/09_lr_selection.py --experiment 35_lr_nosquash --arms quantum_vqc --no-tanh
+
+STAGE 3 (Amendments 33, 35, 36, 37; 12 December 2026)
+------------------------------------------------------
+--backbone and --imgsize tune an arm in a stage-3 setting, by this procedure,
+unchanged (the same grid, tuning seeds, regimes and criterion), on features
+from that setting's feature bank (01.get_features). Each enters the key only
+when set (bb, img), so every earlier run keeps its name; each setting tunes in
+its own namespace and writes artifacts/lr_selection_<namespace>.json.
+
+    python src/09_lr_selection.py --experiment 51_e6_tune --backbone densenet121 \
+        --arms quantum_vqc matched_param_fullrank fourier_rff matched_sine quantum_vqc_nocnot
 """
 import argparse
 import json
@@ -140,14 +151,26 @@ if _overlap:
         f"would then be made on splits the confirmatory sweep evaluates on.")
 
 
-def run_cell(dataset, n_per_class, seed, arm, lr, dim=4, force=False, head_rank=None,
-             use_tanh=True):
+def tune_keys(dataset, n_per_class, seed, arm, lr, dim=4, head_rank=None, use_tanh=True,
+              backbone=None, imgsize=None):
+    """The key of one tuning run; every optional part only when set."""
     keys = dict(dataset=dataset, regime=n_per_class, dim=dim, seed=seed,
                 arm=arm, lr=f"{lr:.0e}")
     if head_rank is not None:          # Amendment 29 only; absent from every earlier key
         keys["rank"] = int(head_rank)
     if not use_tanh:                   # Amendment 31 only; absent from every earlier key
         keys["notanh"] = 1
+    if backbone is not None:           # stage 3 only; absent from every earlier key
+        keys["bb"] = str(backbone)
+    if imgsize is not None:
+        keys["img"] = int(imgsize)
+    return keys
+
+
+def run_cell(dataset, n_per_class, seed, arm, lr, dim=4, force=False, head_rank=None,
+             use_tanh=True, backbone=None, imgsize=None):
+    keys = tune_keys(dataset, n_per_class, seed, arm, lr, dim, head_rank, use_tanh,
+                     backbone, imgsize)
     if not force and shards.exists(EXPERIMENT, **keys):
         return None
 
@@ -155,12 +178,18 @@ def run_cell(dataset, n_per_class, seed, arm, lr, dim=4, force=False, head_rank=
     C = num_classes_of(dataset)
     t0 = time.time()
 
-    loaders, _ = get_cached_features(dataset, str(n_per_class), seed)
+    s3 = _exp1.stage3_setting(backbone, imgsize)
+    if s3:
+        loaders, _ = _exp1.get_features(dataset, str(n_per_class), seed, backbone, imgsize)
+    else:
+        loaders, _ = get_cached_features(dataset, str(n_per_class), seed)
     model = build_arm(arm, d=dim, num_classes=C, n_layers=config.VQC_LAYERS,
                       seed=seed, build_backbone=False,
                       **({"head_rank": int(head_rank)} if head_rank is not None else {}),
                       **({"use_tanh": False, "allow_unbounded_angles": True}
-                         if not use_tanh else {}))
+                         if not use_tanh else {}),
+                      **({"feature_dim": config.FEATURE_DIMS[backbone]}
+                         if backbone is not None else {}))
 
     # Passed as arguments, never by mutating config. The quantum group is empty
     # for classical arms, so setting both is harmless and keeps the grid
@@ -362,7 +391,13 @@ def main():
                    help="build low_rank at this rank (Amendment 29)")
     p.add_argument("--no-tanh", action="store_true",
                    help="tune on raw z, circuit arms included (Amendment 31); key notanh=1")
+    p.add_argument("--backbone", default=None, choices=list(config.BACKBONES),
+                   help="stage 3: feature-bank backbone; key bb")
+    p.add_argument("--imgsize", type=int, default=None, choices=list(config.IMAGE_SIZES),
+                   help="stage 3: 224 = native MedMNIST+ images; key img")
     args = p.parse_args()
+    if (args.backbone or args.imgsize) and not other_namespace_ok(args.experiment):
+        p.error("--backbone/--imgsize write only to a stage-3 namespace")
     if args.no_tanh and not other_namespace_ok(args.experiment):
         p.error("--no-tanh writes only to another namespace (e.g. 35_lr_nosquash)")
 
@@ -402,7 +437,8 @@ def main():
                         done += 1
                         out = run_cell(ds, n, seed, arm, lr, dim=args.dim,
                                        force=args.force, head_rank=args.head_rank,
-                                       use_tanh=not args.no_tanh)
+                                       use_tanh=not args.no_tanh,
+                                       backbone=args.backbone, imgsize=args.imgsize)
                         if out is None:
                             continue
                         eta = (time.time() - t0) / done * (total - done) / 3600

@@ -87,6 +87,16 @@ Amendment 33 (9 December 2026), each keyed only when set:
 --train-history   also save the per-epoch train_loss and train_auc (a record
                   field, not a key: it changes nothing about training)
 
+Stage 3 (Amendments 33, 35, 36, 37; 12 December 2026), each keyed only when set:
+--backbone        resnet18_l3 | densenet121 | vit_b16; key bb
+--imgsize         28 | 224 (224: the native MedMNIST+ images); key img
+                  With either set, features come from a feature bank
+                  (src/feature_bank.py): each image passed once through the
+                  frozen backbone, each run taking the rows of its own subset in
+                  the order the per-seed cache would hold them. Frozen backbone,
+                  no augmentation, cached path only. The bank must exist; a run
+                  never builds one. With neither set, nothing changes.
+
 An axis enters the shard key when it is EXPLICITLY SET, not when it differs from
 the current config value. Keying against a mutable constant was a latent bug: the
 moment config.LR_HEAD changed to a tuned value, every old shard trained at the
@@ -205,13 +215,41 @@ def get_cached_features(dataset, regime, seed, force=False):
     return loaders, blob["meta"]
 
 
+def stage3_setting(backbone, imgsize):
+    """True when a run uses a stage-3 feature bank instead of the per-seed cache."""
+    return backbone is not None or imgsize is not None
+
+
+def get_features(dataset, regime, seed, backbone=None, imgsize=None):
+    """
+    get_cached_features for the study's setting (unchanged, the same call);
+    for a stage-3 setting the same loaders built from the feature bank.
+    """
+    if not stage3_setting(backbone, imgsize):
+        return get_cached_features(dataset, regime, seed)
+    import feature_bank
+    blob = feature_bank.gather(dataset, regime, seed, backbone, imgsize)
+    dev = config.DEVICE
+    loaders = {}
+    for name, shuffle in (("train", True), ("val", False), ("test", False)):
+        loaders[name] = FeatureBatches(
+            blob[f"{name}_x"].to(dev), blob[f"{name}_y"].to(dev),
+            config.BATCH_SIZE, shuffle, seed)
+    return loaders, blob["meta"]
+
+
+def feature_dim_of(backbone):
+    """None for the study's backbone (build_arm's default, 256), else its width."""
+    return None if backbone is None else config.FEATURE_DIMS[backbone]
+
+
 # ------------------------------------------------------------------ pca pool
 # Seed for the unlabelled feature pool. FIXED, so the projection is one
 # preprocessing step estimated once per dataset rather than a per-run quantity.
 POOL_SEED = 0
 
 
-def get_pool_features(dataset, force=False):
+def get_pool_features(dataset, force=False, backbone=None, imgsize=None):
     """
     Features of the FULL training split, for fitting an unsupervised projection.
 
@@ -237,6 +275,11 @@ def get_pool_features(dataset, force=False):
     Cached once per dataset at POOL_SEED, so every arm, seed and regime shares
     bit-identical projections.
     """
+    if stage3_setting(backbone, imgsize):
+        # Stage 3: the same pool (full training split, PathMNIST capped, POOL_SEED)
+        # from the feature bank of this setting.
+        loaders, _ = get_features(dataset, "full", POOL_SEED, backbone, imgsize)
+        return loaders["train"].feats
     loaders, _ = get_cached_features(dataset, "full", POOL_SEED, force=force)
     return loaders["train"].feats
 
@@ -271,7 +314,8 @@ def run_pca_svm(blob_loaders, num_classes, dim, seed):
 def _shard_keys(dataset, regime, dim, seed, arm, freeze_policy, augment,
                 n_layers, use_tanh, angle_scale, lr_head, lr_quantum,
                 bottleneck, head_rank, tanh_explicit=False,
-                weight_decay=None, input_dropout=None, freq_penalty=None):
+                weight_decay=None, input_dropout=None, freq_penalty=None,
+                backbone=None, imgsize=None):
     """
     Optional axes enter the key when EXPLICITLY SET (not None / not default
     behaviour), so shards produced before those axes existed remain addressable,
@@ -325,6 +369,11 @@ def _shard_keys(dataset, regime, dim, seed, arm, freeze_policy, augment,
         keys["dropout"] = f"{float(input_dropout):.2f}"
     if freq_penalty is not None:
         keys["fpen"] = f"{float(freq_penalty):.0e}"
+    # Stage 3: the setting, keyed when set (bb = backbone, img = image size).
+    if backbone is not None:
+        keys["bb"] = str(backbone)
+    if imgsize is not None:
+        keys["img"] = int(imgsize)
     return keys
 
 
@@ -335,7 +384,8 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
              lr_head=None, lr_quantum=None, experiment=EXPERIMENT,
              bottleneck=None, head_rank=None, tanh_explicit=False,
              allow_unbounded_angles=False, weight_decay=None,
-             input_dropout=None, freq_penalty=None, train_history=False):
+             input_dropout=None, freq_penalty=None, train_history=False,
+             backbone=None, imgsize=None):
     """
     freeze_policy=FROZEN   -> cached features, no backbone constructed at all
     freeze_policy=ADAPTIVE -> full end-to-end training through layer3
@@ -348,9 +398,22 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
     keys = _shard_keys(dataset, regime, dim, seed, arm, freeze_policy, augment,
                        n_layers, use_tanh, angle_scale, lr_head, lr_quantum,
                        bottleneck, head_rank, tanh_explicit,
-                       weight_decay, input_dropout, freq_penalty)
+                       weight_decay, input_dropout, freq_penalty,
+                       backbone, imgsize)
     if not force and shards.exists(experiment, **keys):
         return None
+    s3 = stage3_setting(backbone, imgsize)
+    if s3:
+        if backbone is not None and backbone not in config.BACKBONES:
+            raise ValueError(f"unknown backbone {backbone!r}")
+        if imgsize is not None and int(imgsize) not in config.IMAGE_SIZES:
+            raise ValueError(f"unknown image size {imgsize}")
+        if freeze_policy != FROZEN or augment:
+            raise ValueError("stage-3 settings use the frozen backbone without augmentation "
+                             "(features come from a feature bank)")
+    # Passed to build_arm only for a stage-3 setting, so every earlier call is
+    # the same call as before.
+    fd = {"feature_dim": feature_dim_of(backbone)} if backbone is not None else {}
 
     effective_layers = config.VQC_LAYERS if n_layers is None else n_layers
     bn_policy = "learned" if bottleneck is None else bottleneck
@@ -372,7 +435,10 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
             "supported on the cached frozen-backbone path.")
 
     if cached:
-        loaders, meta = get_cached_features(dataset, regime, seed)
+        if s3:
+            loaders, meta = get_features(dataset, regime, seed, backbone, imgsize)
+        else:
+            loaders, meta = get_cached_features(dataset, regime, seed)
         train, val, test = loaders["train"], loaders["val"], loaders["test"]
 
         if arm == "pca_svm":
@@ -392,12 +458,16 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
                           seed=seed, build_backbone=False,
                           use_tanh=use_tanh, angle_scale=angle_scale,
                           bottleneck_policy=bn_policy, head_rank=head_rank,
-                          allow_unbounded_angles=allow_unbounded_angles, **reg)
+                          allow_unbounded_angles=allow_unbounded_angles, **reg, **fd)
         if bn_policy == "pca":
             # Unlabelled training POOL, not the n-shot subset. See
             # get_pool_features() for why, and for the measured artifact this
             # avoids. No labels are read.
-            model.fit_bottleneck(get_pool_features(dataset))
+            if s3:
+                model.fit_bottleneck(get_pool_features(dataset, backbone=backbone,
+                                                       imgsize=imgsize))
+            else:
+                model.fit_bottleneck(get_pool_features(dataset))
     else:
         if arm == "pca_svm":
             return None          # only defined on static frozen features
@@ -462,6 +532,11 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
         payload["config"]["input_dropout"] = float(input_dropout)
     if freq_penalty is not None:
         payload["config"]["freq_penalty"] = float(freq_penalty)
+    # Stage 3: recorded only when set, by the same rule.
+    if backbone is not None:
+        payload["config"]["backbone"] = str(backbone)
+    if imgsize is not None:
+        payload["config"]["imgsize"] = int(imgsize)
     if save_predictions and probs is not None:
         payload["predictions_file"] = shards.save_predictions(
             experiment, labels, probs, **keys)
@@ -749,6 +824,10 @@ def main():
                    help="Amendment 33: frequency penalty, fourier_rff only; key fpen")
     p.add_argument("--train-history", action="store_true",
                    help="Amendment 33: also save per-epoch train_loss and train_auc")
+    p.add_argument("--backbone", default=None, choices=list(config.BACKBONES),
+                   help="stage 3: frozen backbone of a feature bank; key bb")
+    p.add_argument("--imgsize", type=int, default=None, choices=list(config.IMAGE_SIZES),
+                   help="stage 3: 224 = native MedMNIST+ images (feature bank); key img")
     p.add_argument("--experiment", default=EXPERIMENT,
                    help="shard namespace; use a fresh one for tuned runs")
     p.add_argument("--no-predictions", action="store_true",
@@ -791,6 +870,12 @@ def main():
     save_preds = not args.no_predictions
     arms = args.arms or (["pca_svm"] + config.arms_for(args.dims[0]))
     bn_policy = args.bottleneck or "learned"
+
+    s3 = stage3_setting(args.backbone, args.imgsize)
+    if s3 and (ADAPTIVE in args.freeze_policies or args.augment):
+        p.error("--backbone/--imgsize: frozen backbone, no augmentation (feature banks)")
+    fd_pre = ({"feature_dim": feature_dim_of(args.backbone)}
+              if args.backbone is not None else {})
 
     if bn_policy == "pca" and ADAPTIVE in args.freeze_policies:
         print("--bottleneck pca is only supported with the frozen backbone "
@@ -875,7 +960,7 @@ def main():
                       bottleneck_policy=bn_policy, head_rank=args.head_rank,
                       allow_unbounded_angles=args.unbounded_angles,
                       input_dropout=args.input_dropout or 0.0,
-                      freq_penalty=args.freq_penalty or 0.0)
+                      freq_penalty=args.freq_penalty or 0.0, **fd_pre)
         c = m.capacity_report()
         print(f"  {arm:24s} bottleneck={c['bottleneck']:>5d} head={c['head']:>4d} "
               f"clf={c['classifier']:>3d} total={c['total']:>5d} "
@@ -891,7 +976,9 @@ def main():
                 for _ in args.datasets for _ in args.regimes
                 for dim in args.dims for _ in args.freeze_policies)
     print(f"\nExperiment 1 | {total} cells | ns={args.experiment} | "
-          f"device={config.DEVICE} | sha={config.git_sha()[:8]}")
+          f"device={config.DEVICE} | sha={config.git_sha()[:8]}"
+          + (f" | backbone={args.backbone or config.DEFAULT_BACKBONE} "
+             f"imgsize={args.imgsize or config.DEFAULT_IMAGE_SIZE}" if s3 else ""))
     print(f"  augment={args.augment} L={preflight_layers} use_tanh={use_tanh} "
           f"bottleneck={bn_policy} "
           f"angle_scale={args.angle_scale or float(config.ANGLE_SCALE):.4f} "
@@ -923,7 +1010,9 @@ def main():
                                          weight_decay=args.weight_decay,
                                          input_dropout=args.input_dropout,
                                          freq_penalty=args.freq_penalty,
-                                         train_history=args.train_history)
+                                         train_history=args.train_history,
+                                         backbone=args.backbone,
+                                         imgsize=args.imgsize)
                             if m is None:
                                 continue
                             eta = (time.time() - t0) / done * (total - done) / 3600

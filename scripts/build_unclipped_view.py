@@ -71,10 +71,13 @@ SOURCES = ("31_entangling_range", "32_squash", "34_lr_inherited",
            "38_lr_fourier_nosquash", "39_fourier_cpu",           # 38-39: Amendment 32
            "40_reg_tuning", "41_reg_main", "42_lr_new_arms",     # 40-43: Amendment 33
            "43_new_arms",
-           "44_fresh_seeds")                                     # 44: Amendment 35
+           "44_fresh_seeds",                                     # 44: Amendment 35
+           "45_e1_tune", "46_e1", "47_e2_tune", "48_e2",         # 45-52: stage 3
+           "49_e5_tune", "50_e5", "51_e6_tune", "52_e6")
 NO_PREDICTIONS = ("34_lr_inherited", "35_lr_nosquash",   # tuning runs store none (09_lr_selection.py)
                   "38_lr_fourier_nosquash",
-                  "40_reg_tuning", "42_lr_new_arms")     # Amendment 33 tuning runs store none either
+                  "40_reg_tuning", "42_lr_new_arms",     # Amendment 33 tuning runs store none either
+                  "45_e1_tune", "47_e2_tune", "49_e5_tune", "51_e6_tune")   # stage-3 tuning
 THRESHOLD = 20.0          # recorders.THRESHOLD, the clip norm of every reported run
 NO_HISTORY = "not compared (no per-epoch history in the record)"
 

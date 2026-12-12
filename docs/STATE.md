@@ -34,6 +34,14 @@
 - **Next:** `scripts/a35_colab.ipynb` (Part A, namespace `44_fresh_seeds`,
   Drive `QML-backup-run/a35/`): roles T, F, then V and K, then LQ and LC, M, X.
   Then stage 3 (E1, E2 at 224 px, with the sine and no-CNOT heads).
+- **Amendment 36** (DenseNet-121 at 28 px, E6; E5 and E6 with all seven heads),
+  approved 11 December. **Amendment 37** (feature banks; saturation reported):
+  approved 12 December, before any stage-3 run.
+- **Stage 3, package 1 (12 December):** `scripts/s3_colab.ipynb` with
+  `src/feature_bank.py`, `src/models/backbones.py`, `scripts/stage3_checks.py`.
+  Order: T, B28 (banks at 28 px and the bank gate), B224, S; then per setting
+  (E6, E1, E2, E5) TQ+TC, TS, RQ+RC, LQ+LC, M. Drive: `QML-backup-run/stage3/`.
+  The analysis (package 2) comes before any stage-3 run finishes.
 - **Namespaces:** `33_pilot` (never analysed), `40_reg_tuning`, `40_reg_quick`
   (never analysed), `41_reg_main`, `42_lr_new_arms`, `43_new_arms`; on Drive
   under `QML-backup-run/a33/`.

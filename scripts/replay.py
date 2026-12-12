@@ -190,20 +190,25 @@ SOURCES = {ns: SCRIPT_01 for ns in (
     "36_nosquash", "37_rate_gaps",                     # 36, 37: Amendment 31
     "39_fourier_cpu",                                  # 39: Amendment 32
     "40_reg_tuning", "41_reg_main", "43_new_arms",     # 40, 41, 43: Amendment 33
-    "44_fresh_seeds")}                                 # 44: Amendment 35
+    "44_fresh_seeds",                                  # 44: Amendment 35
+    "46_e1", "48_e2", "50_e5", "52_e6")}               # stage 3 (Amendments 33, 35-37)
+STAGE3_TUNE = ("45_e1_tune", "47_e2_tune", "49_e5_tune", "51_e6_tune")
 SOURCES.update({"03_robustness_v2": "03_robustness_evaluation.py",
                 "09_lr_selection": "09_lr_selection.py",
                 "34_lr_inherited": "09_lr_selection.py",        # Amendment 29
                 "35_lr_nosquash": "09_lr_selection.py",         # Amendment 31
                 "38_lr_fourier_nosquash": "09_lr_selection.py", # Amendment 32
                 "42_lr_new_arms": "09_lr_selection.py",         # Amendment 33
+                **{ns: "09_lr_selection.py" for ns in STAGE3_TUNE},  # stage 3
                 "10_capacity": "10_capacity_sweep.py",
                 "12_bottleneck": "12_bottleneck_ablation.py"})
 CROSS_DEVICE = {"17_fulldata", "31_entangling_range", "32_squash", "34_lr_inherited",
                 "35_lr_nosquash", "36_nosquash", "37_rate_gaps",
                 "38_lr_fourier_nosquash", "39_fourier_cpu",
                 "40_reg_tuning", "41_reg_main", "42_lr_new_arms", "43_new_arms",
-                "44_fresh_seeds"}                                                  # recorded on CPU
+                "44_fresh_seeds",                                                  # recorded on CPU
+                "45_e1_tune", "46_e1", "47_e2_tune", "48_e2",                      # stage 3
+                "49_e5_tune", "50_e5", "51_e6_tune", "52_e6"}
 
 
 def on_cpu_original(source):
@@ -332,7 +337,10 @@ def call_args_01(rec):
                 weight_decay=float(k["wd"]) if "wd" in k else None,
                 input_dropout=float(k["dropout"]) if "dropout" in k else None,
                 freq_penalty=float(k["fpen"]) if "fpen" in k else None,
-                train_history="train_loss" in (rec.get("history") or {}))
+                train_history="train_loss" in (rec.get("history") or {}),
+                # Stage 3: the setting (feature bank), keyed only when set.
+                backbone=str(k["bb"]) if "bb" in k else None,
+                imgsize=int(k["img"]) if "img" in k else None)
 
 
 def run_one(mod, source, target, rec):
@@ -355,6 +363,9 @@ def run_one(mod, source, target, rec):
                 raise RuntimeError(f"{k} carries {key} but this commit's run_cell has no {a}")
         if args.get("train_history") and "train_history" not in accepted:
             raise RuntimeError(f"{k} saved its training curves but this commit's run_cell cannot")
+        for a, key in (("backbone", "bb"), ("imgsize", "img")):
+            if key in k and a not in accepted:
+                raise RuntimeError(f"{k} carries {key} but this commit's run_cell has no {a}")
         args = {a: v for a, v in args.items() if a in accepted}
         if hasattr(mod, "_shard_keys"):
             kp = inspect.signature(mod._shard_keys).parameters
@@ -367,7 +378,8 @@ def run_one(mod, source, target, rec):
                   "tanh_explicit": args.get("tanh_explicit", False),
                   "weight_decay": args.get("weight_decay"),
                   "input_dropout": args.get("input_dropout"),
-                  "freq_penalty": args.get("freq_penalty")}
+                  "freq_penalty": args.get("freq_penalty"),
+                  "backbone": args.get("backbone"), "imgsize": args.get("imgsize")}
             expect = mod._shard_keys(**{a: v for a, v in ka.items() if a in kp})
             if shards.shard_name("x", **expect) != shards.shard_name("x", **k):
                 raise RuntimeError(f"key inversion failed for {k}: would write {expect}")
@@ -388,7 +400,9 @@ def run_one(mod, source, target, rec):
         mod.run_cell(k["dataset"], int(k["regime"]), int(k["seed"]), k["arm"], float(k["lr"]),
                      dim=int(k["dim"]),
                      **({"head_rank": int(k["rank"])} if "rank" in k else {}),
-                     **({"use_tanh": False} if str(k.get("notanh")) == "1" else {}))
+                     **({"use_tanh": False} if str(k.get("notanh")) == "1" else {}),
+                     **({"backbone": str(k["bb"])} if "bb" in k else {}),
+                     **({"imgsize": int(k["img"])} if "img" in k else {}))
     elif fname == "10_capacity_sweep.py":
         mod.EXPERIMENT = target
         mod.run_cell(k["dataset"], int(k["regime"]), int(k["seed"]), int(k["rank"]),
@@ -735,6 +749,8 @@ def main():
         """Cache states to try, in order (see FEATURE-CACHE STATE above)."""
         if kind == "H" or not cold_ok or cross_device(source):
             return ["warm"]
+        if "bb" in rec["keys"] or "img" in rec["keys"]:
+            return ["warm"]            # stage 3: features from a bank, never built by a run
         if kind == "U":
             rpath = shards.shard_path(unclipped_reference(source), **rec["keys"])
             if not os.path.exists(rpath):
