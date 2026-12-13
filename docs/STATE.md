@@ -1,6 +1,6 @@
 # Project State
 
-**Updated:** 9 December 2026. This is the handoff document.
+**Updated:** 13 December 2026. This is the handoff document.
 
 ## Now: Amendment 33 (exploratory), stage 1
 
@@ -51,6 +51,13 @@
   predictions, and a cost table from the tuning runs' wall times; descriptive.
   `scripts/clinical_metrics.py`, `scripts/cost_table.py`; notebook role CL, and
   role X adds each setting's clinical metrics.
+- **Amendment 39** (approved 13 December, before any run for it): the frozen
+  PCA projection scaled to spread 1 (`--bottleneck pca_scaled`), namespace
+  `53_pca_scaled`; main setting (ResNet-18, 28 px, from its bank; scaled and
+  unscaled) and E6, E1, E2, E5 (scaled). Notebook roles PQ and PC (runs; PQ
+  and PC for an E-setting after its TS), then PLQ and PLC (re-execution of all
+  of 53), PM, PX (`scripts/analyse_amendment39.py`). Exploratory.
+- **E6 rates (13 December):** recorded in the plan. RC E6 done; RQ E6 running.
 - **Namespaces:** `33_pilot` (never analysed), `40_reg_tuning`, `40_reg_quick`
   (never analysed), `41_reg_main`, `42_lr_new_arms`, `43_new_arms`; on Drive
   under `QML-backup-run/a33/`.

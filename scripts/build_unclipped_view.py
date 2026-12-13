@@ -73,7 +73,8 @@ SOURCES = ("31_entangling_range", "32_squash", "34_lr_inherited",
            "43_new_arms",
            "44_fresh_seeds",                                     # 44: Amendment 35
            "45_e1_tune", "46_e1", "47_e2_tune", "48_e2",         # 45-52: stage 3
-           "49_e5_tune", "50_e5", "51_e6_tune", "52_e6")
+           "49_e5_tune", "50_e5", "51_e6_tune", "52_e6",
+           "53_pca_scaled")                                      # 53: Amendment 39
 NO_PREDICTIONS = ("34_lr_inherited", "35_lr_nosquash",   # tuning runs store none (09_lr_selection.py)
                   "38_lr_fourier_nosquash",
                   "40_reg_tuning", "42_lr_new_arms",     # Amendment 33 tuning runs store none either

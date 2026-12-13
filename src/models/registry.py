@@ -51,7 +51,8 @@ QUANTUM_ARMS = ("quantum_vqc", "quantum_reupload",
                 "quantum_rich", "quantum_rich_padded",
                 "quantum_basic", "quantum_vqc_range1",
                 "quantum_vqc_frozen", "quantum_vqc_nocnot")
-BOTTLENECK_POLICIES = ("learned", "pca", "random")
+# "pca_scaled": Amendment 39 (13 December 2026). A new name, so no existing key changes.
+BOTTLENECK_POLICIES = ("learned", "pca", "random", "pca_scaled")
 
 
 class SeededDropout(nn.Module):
@@ -160,6 +161,18 @@ class BottleneckModel(nn.Module):
     "pca" requires fit_bottleneck(features) to be called before training; the
     projection cannot be known at construction time.
 
+    "pca_scaled" (Amendment 39, 13 December 2026): the same frozen principal
+    directions, each coordinate divided by its standard deviation on the same
+    pool, so every input of the squash has spread 1. WHY: the unscaled PCA
+    coordinates of ResNet-18 features have standard deviations of 0.1-0.4, so
+    (pi/2) tanh(z) uses a small part of the circuit's range, while those of
+    DenseNet-121 and ViT-B/16 are 2-6, so most inputs sit at the ends of the
+    squash (stage3_checks.py --pca-saturation, 13 December 2026). A learned
+    projection can set its own scale; a frozen one cannot. Scaling to spread 1
+    separates "the projection is not trained with the head" from "the inputs
+    are at an unusable scale". Spread 1 is fixed in advance, not tuned: it puts
+    about 7% of Gaussian inputs beyond the saturation level (|z| > 1.83).
+
     AMENDMENT 33 OPTIONS (9 December 2026), all off by default
     ----------------------------------------------------------
     feature_dim     width of the backbone features. Default FEATURE_DIM (256,
@@ -206,6 +219,7 @@ class BottleneckModel(nn.Module):
             self.bottleneck.apply(init_weights)
 
         self.pca_variance_retained = None
+        self.pca_scale = None
         self._configure_bottleneck(bottleneck_seed)
 
         self.head = head
@@ -253,10 +267,10 @@ class BottleneckModel(nn.Module):
         mean-squared-optimal linear compression to d dimensions. Implemented as a
         Linear with bias = -W mu, which is exactly the centred projection.
         """
-        if self.bottleneck_policy != "pca":
+        if self.bottleneck_policy not in ("pca", "pca_scaled"):
             raise RuntimeError(
-                f"fit_bottleneck() is only valid for bottleneck_policy='pca', "
-                f"not '{self.bottleneck_policy}'")
+                f"fit_bottleneck() is only valid for bottleneck_policy='pca' or "
+                f"'pca_scaled', not '{self.bottleneck_policy}'")
 
         dev = self.bottleneck.weight.device
         X = features.detach().to(dev, torch.float32)
@@ -268,6 +282,13 @@ class BottleneckModel(nn.Module):
         _, S, Vh = torch.linalg.svd(X - mu, full_matrices=False)
         W = Vh[:self.d]                              # [d, 256], orthonormal rows
 
+        if self.bottleneck_policy == "pca_scaled":
+            # Amendment 39: unit spread per coordinate on the same pool.
+            s = ((X - mu) @ W.T).std(dim=0, unbiased=False)
+            if not bool((s > 0).all()):
+                raise ValueError("a principal coordinate has zero spread on the pool")
+            W = W / s[:, None]
+            self.pca_scale = [float(v) for v in s]
         self.bottleneck.weight.copy_(W)
         self.bottleneck.bias.copy_(-(W @ mu))
 

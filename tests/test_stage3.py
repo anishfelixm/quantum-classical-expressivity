@@ -359,3 +359,57 @@ def test_clinical_metrics_by_hand():
         assert abs(g[3] - f1_score(y, P[0].argmax(1), average="macro")) < 1e-12
     except ImportError:
         pass
+
+
+# ------------------------------------------------------------------ 8. Amendment 39 (scaled PCA)
+def test_pca_scaled_has_unit_spread_and_the_same_directions():
+    torch = _torch_or_skip()
+    from models.registry import build_arm
+    g = torch.Generator().manual_seed(3)
+    X = torch.randn(500, 256, generator=g) * torch.linspace(0.05, 2.0, 256)
+    a = build_arm("quantum_vqc", d=4, num_classes=2, seed=42, build_backbone=False, bottleneck_policy="pca")
+    b = build_arm("quantum_vqc", d=4, num_classes=2, seed=42, build_backbone=False, bottleneck_policy="pca_scaled")
+    a.fit_bottleneck(X)
+    b.fit_bottleneck(X)
+    za, zb = a.bottleneck(X), b.bottleneck(X)
+    assert torch.allclose(zb.std(0, unbiased=False), torch.ones(4), atol=1e-4)
+    assert torch.allclose(zb * torch.tensor(b.pca_scale), za, atol=1e-4)          # same directions, rescaled
+    assert not any(p.requires_grad for p in b.bottleneck.parameters())
+    assert "bottleneck.weight" in b.state_dict()
+
+
+def test_head_parameters_still_24_after_the_registry_change():
+    _torch_or_skip()
+    from models.registry import build_arm
+    for bn in (None, "pca", "pca_scaled"):
+        kw = {} if bn is None else {"bottleneck_policy": bn}
+        for arm, extra in (("quantum_vqc", {}), ("matched_param_fullrank", {}), ("low_rank", {"head_rank": 2})):
+            m = build_arm(arm, d=4, num_classes=2, seed=42, build_backbone=False, **kw, **extra)
+            assert m.capacity_report()["head"] == 24, (arm, bn)
+
+
+def test_a39_namespace_and_keys():
+    _torch_or_skip()
+    rp = _load(os.path.join(SCRIPTS, "replay.py"), "replay_a39")
+    view = _load(os.path.join(SCRIPTS, "build_unclipped_view.py"), "view_a39")
+    assert rp.SOURCES[config.A39_NS] == rp.SCRIPT_01 and config.A39_NS in rp.CROSS_DEVICE
+    assert config.A39_NS in view.SOURCES and config.A39_NS not in view.NO_PREDICTIONS
+    m01 = importlib.import_module("01_frozen_backbone_ablation")
+    k = m01._shard_keys("pathmnist", "5", 4, 42, "quantum_vqc", "all", False, None, True, None, 1e-2, 1e-2,
+                        "pca_scaled", None, backbone="resnet18_l3", imgsize=28)
+    assert k["bn"] == "pca_scaled" and k["bb"] == "resnet18_l3" and k["img"] == 28
+
+
+def test_a39_sides():
+    a39 = _load(os.path.join(SCRIPTS, "analyse_amendment39.py"), "a39_t")
+    seed = config.CONFIRMATORY_SEEDS[0]
+    main, e1 = a39.setting("main"), a39.setting("E1")
+    k = {"dataset": "pathmnist", "regime": "5", "dim": 4, "seed": seed, "arm": "quantum_vqc", "fp": "all",
+         "aug": 0, "lrh": "1e-02", "lrq": "1e-02", "bn": "pca_scaled", "bb": "resnet18_l3", "img": 28}
+    w = a39.want("quantum_vqc", "pca_scaled", 1e-2, main)
+    assert w(k) and not w(dict(k, bn="pca")) and not w({x: v for x, v in k.items() if x != "bn"})
+    assert not w({x: v for x, v in k.items() if x not in ("bb", "img")})        # the original 28-px runs
+    assert a39.want("quantum_vqc", "pca", 1e-2, main)(dict(k, bn="pca"))
+    e = {x: v for x, v in k.items() if x != "bb"}
+    e["img"] = 224
+    assert a39.want("quantum_vqc", "pca_scaled", 1e-2, e1)(e) and not w(e)

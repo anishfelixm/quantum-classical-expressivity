@@ -61,7 +61,13 @@ def saturation(z, scale):
 
 
 def label_of(k):
-    return f"{k['arm']}{' (frozen PCA)' if str(k.get('bn')) == 'pca' else ''} n={k['regime']}"
+    bn = {"pca": " (frozen PCA)", "pca_scaled": " (frozen PCA, scaled)"}.get(str(k.get("bn")), "")
+    return f"{k['arm']}{bn} n={k['regime']}"
+
+
+def file_key(S):
+    """The file name part: the namespace, plus the setting when one namespace holds several (53)."""
+    return S["runs"] if S["runs"] != config.A39_NS else f"{S['runs']}_{S['name']}"
 
 
 def out_file(out_dir, ns, part=None):
@@ -78,10 +84,12 @@ def run(S, out_dir, part):
     m01 = importlib.import_module("01_frozen_backbone_ablation")
     ns, cns = S["runs"], "C_" + S["runs"]
     i, K = (int(x) for x in part.split("/"))
-    recs = sorted((r for r in shards.load_all(cns) if str(r["keys"]["regime"]) in REGIMES),
+    a3 = importlib.import_module("analyse_stage3")
+    recs = sorted((r for r in shards.load_all(cns) if str(r["keys"]["regime"]) in REGIMES
+                   and a3.setting_keys_ok(r["keys"], S)),          # one setting (namespace 53 holds five)
                   key=lambda r: shards.shard_name(ns, **r["keys"]))
     mine = recs[i - 1::K]
-    path = out_file(out_dir, ns, f"{i}of{K}")
+    path = out_file(out_dir, file_key(S), f"{i}of{K}")
     done = {}
     if os.path.exists(path):
         with open(path) as f:
@@ -112,7 +120,7 @@ def run(S, out_dir, part):
         if bb is not None:
             args["feature_dim"] = config.FEATURE_DIMS[bb]
         model = build_arm(k["arm"], d=4, num_classes=C, **args).to(dev)
-        if c.get("bottleneck_policy") == "pca":
+        if c.get("bottleneck_policy") in ("pca", "pca_scaled"):
             model.fit_bottleneck(m01.get_pool_features(k["dataset"], backbone=bb, imgsize=img))
         sd = torch.load(wfile, map_location=dev, weights_only=True)
         missing = [n for n, p in model.named_parameters() if p.requires_grad and n not in sd]
@@ -153,7 +161,7 @@ def _save(done, path):
 
 
 def summary(S, out_dir):
-    ns = S["runs"]
+    ns = file_key(S)
     done = {}
     for p in sorted(glob.glob(out_file(out_dir, ns, "*of*"))):
         with open(p) as f:
@@ -187,12 +195,19 @@ def summary(S, out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--setting", required=True, choices=["E6", "E1", "E2", "E5"])
+    ap.add_argument("--setting", required=True, choices=["main", "E6", "E1", "E2", "E5"])
+    ap.add_argument("--ns", default=None, help="namespace (default the setting's runs; Amendment 39: 53_pca_scaled)")
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--part", default="1/1")
     ap.add_argument("--summary-only", action="store_true")
     args = ap.parse_args()
-    S = dict(config.STAGE3_SETTINGS[args.setting], name=args.setting)
+    if args.setting == "main":
+        S = {"backbone": config.A39_MAIN["backbone"], "imgsize": config.A39_MAIN["imgsize"],
+             "runs": config.A39_NS, "name": "main"}
+    else:
+        S = dict(config.STAGE3_SETTINGS[args.setting], name=args.setting)
+    if args.ns:
+        S["runs"] = args.ns
     if not args.summary_only:
         run(S, args.out_dir, args.part)
     else:

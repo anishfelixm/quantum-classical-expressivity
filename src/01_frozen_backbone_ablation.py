@@ -429,9 +429,9 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
     C = num_classes_of(dataset)
     cached = (freeze_policy == FROZEN and not augment)
 
-    if bn_policy == "pca" and not cached:
+    if bn_policy in ("pca", "pca_scaled") and not cached:
         raise ValueError(
-            "bottleneck='pca' needs the training features, so it is only "
+            f"bottleneck='{bn_policy}' needs the training features, so it is only "
             "supported on the cached frozen-backbone path.")
 
     if cached:
@@ -459,7 +459,7 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
                           use_tanh=use_tanh, angle_scale=angle_scale,
                           bottleneck_policy=bn_policy, head_rank=head_rank,
                           allow_unbounded_angles=allow_unbounded_angles, **reg, **fd)
-        if bn_policy == "pca":
+        if bn_policy in ("pca", "pca_scaled"):     # pca_scaled: Amendment 39
             # Unlabelled training POOL, not the n-shot subset. See
             # get_pool_features() for why, and for the measured artifact this
             # avoids. No labels are read.
@@ -532,6 +532,9 @@ def run_cell(dataset, regime, dim, seed, arm, freeze_policy=FROZEN,
         payload["config"]["input_dropout"] = float(input_dropout)
     if freq_penalty is not None:
         payload["config"]["freq_penalty"] = float(freq_penalty)
+    # Amendment 39: the per-coordinate spreads of the scaled PCA, only when used.
+    if getattr(model, "pca_scale", None) is not None:
+        payload["config"]["pca_scale"] = model.pca_scale
     # Stage 3: recorded only when set, by the same rule.
     if backbone is not None:
         payload["config"]["backbone"] = str(backbone)
@@ -798,8 +801,9 @@ def main():
     p.add_argument("--head-rank", type=int, default=None,
                    help="rank of the low_rank head; rank=2 matches VQC params")
     p.add_argument("--bottleneck", default=None,
-                   choices=["learned", "pca", "random"],
-                   help="256->d projection: trainable, frozen PCA, or frozen random")
+                   choices=["learned", "pca", "random", "pca_scaled"],
+                   help="256->d projection: trainable, frozen PCA, frozen random, or "
+                        "frozen PCA scaled to spread 1 (Amendment 39)")
     p.add_argument("--no-tanh", action="store_true",
                    help="feed raw z to the head; CLASSICAL ARMS ONLY")
     p.add_argument("--with-tanh", action="store_true",
@@ -877,7 +881,7 @@ def main():
     fd_pre = ({"feature_dim": feature_dim_of(args.backbone)}
               if args.backbone is not None else {})
 
-    if bn_policy == "pca" and ADAPTIVE in args.freeze_policies:
+    if bn_policy in ("pca", "pca_scaled") and ADAPTIVE in args.freeze_policies:
         print("--bottleneck pca is only supported with the frozen backbone "
               "(it needs cached training features to fit the projection).")
         return

@@ -131,6 +131,18 @@ STAGE3_TUNED_ARMS = ("quantum_vqc", "matched_param_fullrank", "fourier_rff",
                      "matched_sine", "quantum_vqc_nocnot")
 STAGE3_PCA_ARMS = ("quantum_vqc", "matched_param_fullrank")
 
+# Amendment 39 (13 December 2026): the frozen PCA projection with each coordinate
+# scaled to spread 1, for VQC and matched, in the study's setting and in every
+# stage-3 setting; one namespace, the setting in its keys. The study's setting
+# reads the ResNet-18 28-px bank (bit-identical to the per-seed caches: the bank
+# gate), so it is keyed bb=resnet18_l3, img=28. In the study's setting the
+# unscaled PCA arms run here too, for a comparison within one namespace.
+A39_NS = "53_pca_scaled"
+A39_MAIN = {"backbone": "resnet18_l3", "imgsize": 28,
+            # The study's tuned rates (01_frozen_tuned; Amendment 35 used them).
+            "rates": {"quantum_vqc": 1e-2, "matched_param_fullrank": 1e-2}}
+A39_ARMS = ("quantum_vqc", "matched_param_fullrank")
+
 VQC_LAYERS = 2                 # default depth
 VQC_LAYERS_PILOT = [1, 2, 4]   # depth sweep: manifold dim 3*L*d = 12/24/48
 VQC_LAYERS_SWEEP = [1, 2, 4, 8]  # 8 gives 96 params > the 81-dim span at d=4
@@ -290,7 +302,7 @@ LOW_RANK_SWEEP = [0, 1, 2, 4, 8]   # 8, 16, 24, 40, 72 params at d=4
 #
 # Both frozen variants are run: if the head ordering is the same under an
 # optimal projection and a random one, the result is a property of the heads.
-BOTTLENECK_POLICIES = ["learned", "pca", "random"]
+BOTTLENECK_POLICIES = ["learned", "pca", "random", "pca_scaled"]   # pca_scaled: Amendment 39
 BOTTLENECK_POLICY = "learned"
 
 # ---------------------------------------------------------------- training

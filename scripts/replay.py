@@ -191,7 +191,8 @@ SOURCES = {ns: SCRIPT_01 for ns in (
     "39_fourier_cpu",                                  # 39: Amendment 32
     "40_reg_tuning", "41_reg_main", "43_new_arms",     # 40, 41, 43: Amendment 33
     "44_fresh_seeds",                                  # 44: Amendment 35
-    "46_e1", "48_e2", "50_e5", "52_e6")}               # stage 3 (Amendments 33, 35-37)
+    "46_e1", "48_e2", "50_e5", "52_e6",                # stage 3 (Amendments 33, 35-37)
+    "53_pca_scaled")}                                  # Amendment 39
 STAGE3_TUNE = ("45_e1_tune", "47_e2_tune", "49_e5_tune", "51_e6_tune")
 SOURCES.update({"03_robustness_v2": "03_robustness_evaluation.py",
                 "09_lr_selection": "09_lr_selection.py",
@@ -208,7 +209,8 @@ CROSS_DEVICE = {"17_fulldata", "31_entangling_range", "32_squash", "34_lr_inheri
                 "40_reg_tuning", "41_reg_main", "42_lr_new_arms", "43_new_arms",
                 "44_fresh_seeds",                                                  # recorded on CPU
                 "45_e1_tune", "46_e1", "47_e2_tune", "48_e2",                      # stage 3
-                "49_e5_tune", "50_e5", "51_e6_tune", "52_e6"}
+                "49_e5_tune", "50_e5", "51_e6_tune", "52_e6",
+                "53_pca_scaled"}                                                   # Amendment 39
 
 
 def on_cpu_original(source):

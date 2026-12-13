@@ -270,15 +270,23 @@ def pca_saturation(names):
             z = (bank["test"]["x"].float() - mu) @ W.T
             zt = torch.tanh(z) * scale
             near = (zt.abs() > SATURATION_LEVEL * scale).float().mean(0)
+            # Amendment 39: the same with each coordinate scaled to spread 1 on the pool.
+            s_pool = ((pool - mu) @ W.T).std(0, unbiased=False)
+            near_s = ((torch.tanh(z / s_pool) * scale).abs() > SATURATION_LEVEL * scale).float().mean(0)
             row = {"setting": name, "backbone": bb, "imgsize": size, "dataset": ds,
                    "near_boundary": [float(v) for v in near],
                    "n_active": int((near < 0.5).sum()),
                    "pc_std": [float(v) for v in z.std(0)],
-                   "variance_retained": float((S[:4] ** 2).sum() / (S ** 2).sum())}
+                   "variance_retained": float((S[:4] ** 2).sum() / (S ** 2).sum()),
+                   "scaled_near_boundary": [float(v) for v in near_s],
+                   "scaled_n_active": int((near_s < 0.5).sum()),
+                   "pool_std": [float(v) for v in s_pool]}
             out.append(row)
             print(f"  {name:5s} {ds:15s} n_active {row['n_active']}  near-boundary "
                   + " ".join(f"{v:.2f}" for v in row["near_boundary"])
-                  + "  PC std " + " ".join(f"{v:.2f}" for v in row["pc_std"]), flush=True)
+                  + "  PC std " + " ".join(f"{v:.2f}" for v in row["pc_std"])
+                  + f"  | scaled: n_active {row['scaled_n_active']}  near-boundary "
+                  + " ".join(f"{v:.2f}" for v in row["scaled_near_boundary"]), flush=True)
     write_json("pca_saturation.json", {"rows": out, "level": SATURATION_LEVEL,
                                        "note": "descriptive (Amendment 37); decides nothing",
                                        "git_sha": config.git_sha()})
