@@ -3718,3 +3718,47 @@ The main runs (`01_frozen_backbone_ablation.py`) do not record their training ti
 - **Full data:** already in the study (`17_fulldata`, exploratory); not repeated.
 
 **Approved** by the PI on 12 December 2026 (18:20 IST), before any of these numbers was computed. (Section 2 names its source precisely: the wall times are those of the tuning runs, the only runs that record one.)
+
+---
+
+## Amendment 39 — written 13 December 2026: the frozen PCA projection at a usable scale (exploratory)
+
+**Why.** Amendment 37's saturation check, computed from the feature banks before any stage-3 outcome existed, showed that the frozen PCA projection feeds the squash at very different scales. With ResNet-18 (the study's setting and E1) the principal coordinates have spreads of 0.1–0.4, so the angles (π/2)·tanh(z) use a small part of the circuit's range. With DenseNet-121 and ViT-B/16 (E6, E2, E5) the spreads are 2–6, and 50–85% of images sit at the ends of the squash (n_active 0–2 of 4). A learned projection sets its own scale; a frozen one cannot. So the result that the gain needs a projection trained with the head could be, in part, an effect of input scale, and in E2, E5 and E6 the frozen-PCA predictions (G-P1, D-P1) could hold trivially. This was not examined before: the saturation check of the main study (E8) measured learned-projection runs only, and only for inputs stuck at the ends of the squash, not for inputs that are too small.
+
+### 1. The control
+`bottleneck_policy = "pca_scaled"`: the same frozen principal directions, fitted on the same unlabelled pool; each coordinate is divided by its standard deviation on that pool, so every input of the squash has spread 1. Spread 1 is fixed now and not tuned (for Gaussian inputs, about 7% of images lie beyond the saturation level |z| > 1.83). Nothing else changes: squash, heads, training, selection rule and seeds are those of the setting. The scales are recorded per run (`pca_scale`).
+
+### 2. Runs
+Namespace `53_pca_scaled`; the 40 confirmatory seeds; n = 5, 10, 20, 50, 100; d = 4; Colab CPU (AMD EPYC 7B12), the thread rule of Amendment 33.
+
+| Setting | Arms | Rates |
+|---|---|---|
+| main: ResNet-18 at 28 px, features from its bank (bit-identical to the per-seed caches; keys `bb=resnet18_l3`, `img=28`) | `quantum_vqc` and `matched_param_fullrank`, each with `pca_scaled` and with `pca` | 1e-2, the study's rate, for both |
+| E6, E1, E2, E5 | `quantum_vqc` and `matched_param_fullrank` with `pca_scaled` | the setting's tuned rate of the learned arm (Amendment 16(a)) |
+
+9,600 runs, 4,800 of them with circuits; about 30 session-hours, estimated from the PathMNIST timings of Amendment 37. Every run is re-executed and must be IDENTICAL; every run in which clipping acted is re-executed without clipping, as in Amendment 33.
+
+### 3. Analysis and predictions
+Nested bootstrap (B = 2000), BH within each analysis (m = 5), Amendment 33's reading of intervals.
+- **Every setting:** VQC − matched, both `pca_scaled`.
+- **Main only:** VQC − matched, both `pca` (the study's control, re-run on CPU with the same seeds).
+- **Every setting:** VQC `pca_scaled` − VQC `pca`, and matched `pca_scaled` − matched `pca` (for E-settings, against the `pca` runs of the setting's own namespace).
+
+**S-P1 (each setting):** with `pca_scaled`, VQC − matched at n = 5 is not positive (lower bound ≤ 0). Basis: the study's claim that the gain needs a projection trained with the head.
+- Holds: "with the frozen projection at a usable scale the gain is still absent; input scale does not explain the frozen-PCA result."
+- Fails (lower bound > 0): "the frozen-PCA result was at least in part an effect of scale; a fixed projection at a usable scale also gives the gain." If it fails in the main setting, this is stated in the abstract.
+
+**S-P2 (main; descriptive):** VQC `pca_scaled` − VQC `pca` at n = 5 has a positive point estimate. Basis: unscaled angles stay near zero, where the circuit is close to linear.
+
+Decided on the recorded runs; the analysis without clipping is reported beside, with the same draws. The saturation of the scaled projection is reported (descriptive). The frozen-PCA predictions of Amendments 33 and 36 are evaluated unchanged and reported with the saturation numbers beside them. **Every result of this amendment is exploratory.**
+
+### 4. Code
+`src/models/registry.py` gains the policy; no other policy changes. `src/01_frozen_backbone_ablation.py` accepts `--bottleneck pca_scaled`. `scripts/analyse_amendment39.py` computes section 3. The tests check that `pca_scaled` gives spread 1 on the pool with the same directions as `pca`, and that `quantum_vqc`, `matched_param_fullrank` and `low_rank(rank=2)` report 24 head parameters at d = 4 with and without each frozen projection.
+
+**Approved** by the PI on 13 December 2026 (17:45 IST), before any run for it.
+
+---
+
+## Record of 13 December 2026: E6 learning-rate selections
+
+Role TS of `51_e6_tune` (Amendment 16(a) rule, before any E6 confirmatory outcome): `fourier_rff` 3e-03, `matched_param_fullrank` 1e-03, `matched_sine` 3e-03, `quantum_vqc` 3e-03, `quantum_vqc_nocnot` 3e-03. All are interior to the grid. The selection file is `selections/51_e6_tune.json` on Drive.
