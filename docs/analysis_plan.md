@@ -3762,3 +3762,84 @@ Decided on the recorded runs; the analysis without clipping is reported beside, 
 ## Record of 13 December 2026: E6 learning-rate selections
 
 Role TS of `51_e6_tune` (Amendment 16(a) rule, before any E6 confirmatory outcome): `fourier_rff` 3e-03, `matched_param_fullrank` 1e-03, `matched_sine` 3e-03, `quantum_vqc` 3e-03, `quantum_vqc_nocnot` 3e-03. All are interior to the grid. The selection file is `selections/51_e6_tune.json` on Drive.
+
+---
+
+## Amendment 40 — written 13 December 2026: four follow-up analyses of saved predictions (exploratory; no new training)
+
+**Why.** Four questions were raised by results already seen, on 13 December 2026: Amendment 35 Part A (H3 did not replicate), stage 1 (most effects shrink without BloodMNIST; C1 failed at 28 px), and the E1 rate tuning (the VQC's best rate at n = 5 differs from its pooled choice). Because each was prompted by a result, **every result of this amendment is exploratory.** None can confirm or overturn a prespecified verdict, and none replaces one. H3's verdict (FAILS) stands as recorded.
+
+All four use saved shards and per-sample predictions only. The engine is that of `14_exploratory_table` (nested bootstrap over seeds and test images, B = 2000); BH where stated (m = 5 within an analysis).
+
+### A. How large is the VQC − matched effect at n = 5? (main setting, 28 px)
+
+Two independent sets of 40 seeds were run with the same code path on the same processor type (Colab CPU, AMD EPYC 7B12), at the study's rate 1e-2:
+- original seeds: `41_reg_main`, VQC default − matched default (Amendment 33's CPU reference row), +0.0155 [+0.0044, +0.0270];
+- fresh seeds: `44_fresh_seeds` (Amendment 35, H3), +0.0062 [−0.0045, +0.0177].
+
+**A1. Difference between the two seed sets:** Δ(original) − Δ(fresh) at every n, with a 95% interval from the two groups' bootstrap replicates taken as independent. Both sets share the test images, so this interval is wider than an exact one; it is conservative.
+
+**A2. Pooled estimate:** VQC − matched over all 80 seeds at every n, both sets paired seed by seed, as one group. With all four datasets, and without BloodMNIST.
+
+**Wording rule (fixed now):**
+- If A1's interval contains 0, the two sets are reported as consistent, and A2 is reported as the best estimate of the effect's size.
+- If A1's interval excludes 0, the two sets are reported as **inconsistent**, A2 is not used as a summary, and both are reported side by side.
+- Whatever A2 shows, the text says: "the gain at n = 5 is small (about X AUC) and, on its own seed set, did not replicate". The paper never cites the original +0.0155 alone.
+
+### B. Why does BloodMNIST carry the effects? (descriptive)
+
+The datasets: BreastMNIST and PneumoniaMNIST (2 classes), BloodMNIST (8), PathMNIST (9). Both multi-class datasets are present, so class count alone cannot explain the result; with four datasets it cannot be separated from the dataset itself. This is stated as a limit.
+
+For the contrasts VQC − matched, sine − matched and VQC − sine (main setting; Part A fresh seeds; each stage-3 setting when available):
+- **B1. Per dataset and n:** Δ(n) for each dataset, with intervals. Already produced by the existing tables; collected into one table.
+- **B2. Per class** (BloodMNIST and PathMNIST): one-vs-rest AUC difference per class at n = 5 and n = 100, with intervals. Shows whether a gain is spread across classes or sits in a few.
+- **B3. Headroom:** across all (dataset, n, setting) cells, the matched head's AUC against Δ. Reported as a scatter and a Spearman correlation, with no p-value. A strong negative relation would mean the gain appears where the task is hard for the matched head.
+- **B4. Input geometry:** for each dataset, the learned projection's saturation and spread at n = 5 (from the existing saturation outputs), beside Δ.
+
+**Reading:** descriptive only. The paper may say that the effect is concentrated in BloodMNIST and give the pattern from B1–B4. It may not state a cause unless a later, prespecified test checks it.
+
+### C. Duplicate images: the sensitivity, extended
+
+The method is the C1 sensitivity of the Record of 11 December 2026, unchanged: in each (dataset, n) cell, drop the test images that have an exact or near duplicate in the training subset of any of the cell's 40 seeds, then recompute.
+
+Applied to:
+- **C-i.** Amendment 35 Part A: H1 (sine − matched), H3 (VQC − matched) and H2 (VQC − sine), fresh seeds, 28 px.
+- **C-ii.** Stage 3:
+  - E6 (28 px; duplicates from the 28-px check);
+  - E1, E2, E5 (224 px; from C1 at 224, which Amendment 33 §10 already requires and which has not yet run).
+  - In each: the learned-projection VQC − matched and sine − matched.
+
+Reported beside the full-test-set numbers. If removal moves a reported n = 5 estimate by more than half its own interval half-width, the paper says so in the results text, not only in the supplement.
+
+### D. One learning rate per arm: how much does it matter at n = 5?
+
+The rule is one rate per arm, pooled over n = 5, 20 and 100 (Amendment 16(a), `09_lr_selection.py`), and it is not changed. Its sensitivity at n = 5 is shown from the tuning runs already on Drive:
+- `09_lr_selection` (main setting);
+- `42_lr_new_arms` (the sine head);
+- the stage-3 tuning namespaces.
+
+For each pair (VQC − matched, sine − matched, VQC − sine), the **validation** AUC difference at n = 5 is computed twice: (i) at each arm's pooled choice; (ii) at each arm's best rate at n = 5. Choosing the best rate on the same validation numbers is optimistic for both arms alike, so (ii) is a bound, not an estimate.
+
+These are the tuning seeds (90001–90005) and validation AUC, not the confirmatory test AUC. This analysis shows whether the rate rule could hide or create a gap at n = 5. It does not give a new test result.
+
+### E. Record of every prediction
+
+A table for the supplement covering every prediction since Amendment 1. Each row gives the prediction's name, its amendment, the date it was fixed, confirmatory or exploratory, the verdict (holds / fails / not computed) and where it is reported. Failed and not-computed rows are shown with the same prominence as held ones. It is compiled from the plan's records, and the PI checks it against them.
+
+### Cost
+Analysis only; X-type roles run on any CPU.
+- A: about 3 h (two groups, recorded and without clipping).
+- B: about 1 h.
+- C: about 1–2 h for C1 at 224, plus about 6 h for the sensitivity groups.
+- D: under 1 h.
+- E: writing.
+
+C and the stage-3 parts of B run once each setting's role X has finished.
+
+**Approved** by the PI on 13 December 2026 (23:40 IST), before any of these analyses was computed.
+
+---
+
+## Record of 13 December 2026: E1 learning-rate selections
+
+Role TS of `45_e1_tune` (Amendment 16(a) rule, before any E1 confirmatory outcome): `fourier_rff`, `matched_param_fullrank`, `matched_sine`, `quantum_vqc` and `quantum_vqc_nocnot` all 1e-02. All are interior to the grid. In the per-regime display, which is not used for selection, `matched_param_fullrank` preferred 3e-03 at n = 20 and `quantum_vqc` 3e-02 at n = 5. The selection file is `selections/45_e1_tune.json` on Drive.
