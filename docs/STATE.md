@@ -1,6 +1,6 @@
 # Project State
 
-**Updated:** 13 December 2026. This is the handoff document.
+**Updated:** 14 December 2026. This is the handoff document.
 
 ## Now: Amendment 33 (exploratory), stage 1
 
@@ -57,7 +57,13 @@
   unscaled) and E6, E1, E2, E5 (scaled). Notebook roles PQ and PC (runs; PQ
   and PC for an E-setting after its TS), then PLQ and PLC (re-execution of all
   of 53), PM, PX (`scripts/analyse_amendment39.py`). Exploratory.
-- **E6 rates (13 December):** recorded in the plan. RC E6 done; RQ E6 running.
+- **Stage-3 rates:** E6, E1 and E2 recorded in the plan. E6 runs and circuit re-execution done (LQ: 3,120
+  IDENTICAL); E1 runs done, LQ E1 in progress; E2 and E5 tuned (E5 TS pending).
+- **Amendment 39:** main, E6 and E1 runs done (6,400 of 9,600); E2 and E5 after their TS.
+- **Amendment 40** (approved 13 December; exploratory; saved predictions only):
+  `scripts/analyse_amendment40.py`, notebook roles A40a (seed sets), A40b (BloodMNIST), A40c1 (C1 at 224 px),
+  A40c (duplicates), A40d (rates at n = 5), A40e (prediction ledger), any CPU. Details fixed in the Record of
+  14 December 2026, which also corrects a namespace name in section A.
 - **Namespaces:** `33_pilot` (never analysed), `40_reg_tuning`, `40_reg_quick`
   (never analysed), `41_reg_main`, `42_lr_new_arms`, `43_new_arms`; on Drive
   under `QML-backup-run/a33/`.

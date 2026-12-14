@@ -3843,3 +3843,52 @@ C and the stage-3 parts of B run once each setting's role X has finished.
 ## Record of 13 December 2026: E1 learning-rate selections
 
 Role TS of `45_e1_tune` (Amendment 16(a) rule, before any E1 confirmatory outcome): `fourier_rff`, `matched_param_fullrank`, `matched_sine`, `quantum_vqc` and `quantum_vqc_nocnot` all 1e-02. All are interior to the grid. In the per-regime display, which is not used for selection, `matched_param_fullrank` preferred 3e-03 at n = 20 and `quantum_vqc` 3e-02 at n = 5. The selection file is `selections/45_e1_tune.json` on Drive.
+
+---
+
+## Record of 14 December 2026: E2 learning-rate selections
+
+Role TS of `47_e2_tune` (Amendment 16(a) rule, before any E2 confirmatory outcome): `fourier_rff`, `matched_param_fullrank`, `matched_sine`, `quantum_vqc` and `quantum_vqc_nocnot` all 3e-03. All are interior to the grid. In the per-regime display, which is not used for selection, `matched_param_fullrank`, `fourier_rff` and `quantum_vqc_nocnot` preferred 1e-03 at n = 100, and `quantum_vqc` preferred 1e-02 at n = 5 and 1e-03 at n = 100. The selection file is `selections/47_e2_tune.json` on Drive.
+
+---
+
+## Record of 14 December 2026: Amendment 40, details fixed in its code before any of its analyses was computed (no analysis changed)
+
+**A correction to section A's text.** It names the original seed set's runs as `41_reg_main`. That is wrong. The row it means is the one it names: Amendment 33's CPU reference row, VQC default − matched default, +0.0155 [+0.0044, +0.0270]. Those runs are in `31_entangling_range` (VQC) and `32_squash` (matched). `41_reg_main` holds the regularised runs. The analysis uses the reference row, as section A intends; only the namespace name in the text was wrong.
+
+**Code:** `scripts/analyse_amendment40.py`, with notebook roles `A40a` to `A40e` (`scripts/s3_colab.ipynb`, cell 24) and `tests/test_amendment40.py`.
+
+**Contrasts.** Each contrast is taken from the script that defined it, under the same group name, so its runs, pairing and bootstrap draws are exactly those already reported:
+- main setting: `reference_vqc_vs_matched`, `sine_vs_matched` and `vqc_vs_sine` (Amendment 33);
+- fresh seeds: `a35_vqc_vs_matched`, `a35_sine_vs_matched` and `a35_vqc_vs_sine` (Amendment 35);
+- each stage-3 setting: the learned-projection VQC − matched, sine − matched and VQC − sine (`analyse_stage3.py`).
+
+A stage-3 setting enters parts B and C once its role X has finished.
+
+**A2.** The pooled group joins the two seed sets cell by cell: original seeds first, then fresh ones, with every arm joined the same way. Each VQC run therefore stays paired with the matched run of its own seed. Its own bootstrap seed comes from its own name.
+
+**B2.** For class c, every probability matrix of a cell is replaced by [1 − p_c, p_c] and the labels by (y = c). The study's binary AUC is then exactly the one-vs-rest AUC of class c. The mean over the classes of a cell's per-class differences equals the cell's macro difference (checked in the tests).
+
+**B3.** The matched head's AUC of a cell is the mean over seeds of its test AUC, in that family's VQC − matched cell. Spearman correlations are computed per contrast, over every (family, dataset, n) cell.
+
+**B4.** Geometry comes from these sources:
+- main setting: `28_latent_saturation` (E8: first 10 seeds, n = 5 and 100);
+- stage 3: the per-run files of `scripts/stage3_saturation.py`.
+
+The fresh seeds have no saturation run, so none is reported for them.
+
+**C.**
+- **Fresh seeds:** the duplicate sets at 28 px are computed with the hashes and rule of `checks_amendment33.c1`, and the subsets with `split_indices`. Before they are used, the same code must reproduce `c1_duplicates_28.json`'s sets for the confirmatory seeds exactly, or it stops.
+- **`checks_amendment33.phash`:** it now computes luminance in chunks of images, because a 224-px split does not fit in memory at once. Every hash is unchanged (checked in the tests).
+- **E6:** uses the 28-px sets. **E1, E2 and E5:** use C1 at 224 px (Amendment 33 §10), computed by role `A40c1`.
+
+**D.** In the main setting, VQC and matched come from `09_lr_selection`, and the sine head from `42_lr_new_arms`, which ran on another device and day. This is stated beside the row. For each stage-3 setting, the recomputed pooled choice must equal the stored selection, or it stops.
+
+**E.** The ledger skeleton lists every prediction name the plan's text contains, with the heading where it first appears. The PI checks it against the records.
+
+**Cost, revised from the code (estimated before running):**
+- C: about 8 h (11 groups of about 45 minutes each), plus about 1.5 h for C1 at 224 px, including the download.
+- B: about 2 h.
+- A: about 3 h.
+- D and E: minutes.
+

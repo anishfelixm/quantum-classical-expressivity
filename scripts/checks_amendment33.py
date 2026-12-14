@@ -94,14 +94,25 @@ def _gray(imgs):
     return x
 
 
-def phash(imgs):
-    """64-bit pHash of every image, as uint64."""
+def phash(imgs, chunk=2048):
+    """64-bit pHash of every image, as uint64.
+
+    The luminance is computed per chunk of images (added 14 December 2026, Amendment 40): at 224 px a whole
+    split in float64 does not fit in memory (PathMNIST train: about 36 GB). The arithmetic per image is the
+    same, so every hash is unchanged (tests/test_amendment40.py checks it against the one-pass version).
+    """
     from PIL import Image
     from scipy.fft import dct
-    g = _gray(imgs)
-    out = np.empty(len(g), np.uint64)
+    out = np.empty(len(imgs), np.uint64)
     weights = (1 << np.arange(63, -1, -1, dtype=np.uint64))
-    for i, im in enumerate(g):
+    for start in range(0, len(imgs), chunk):
+        _phash_into(out, start, _gray(imgs[start:start + chunk]), weights, Image, dct)
+    return out
+
+
+def _phash_into(out, start, g, weights, Image, dct):
+    for i0, im in enumerate(g):
+        i = start + i0
         small = np.asarray(Image.fromarray(im.astype(np.float32)).resize((32, 32), Image.LANCZOS),
                            np.float64)
         c = dct(dct(small, axis=0, norm=None), axis=1, norm=None)[:8, :8].ravel()
