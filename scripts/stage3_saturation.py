@@ -25,6 +25,14 @@ a null result would then mean "the inputs are stuck", not "there is no gain".
 Reported beside the setting's predictions. It decides nothing: no test, no
 threshold (Amendment 37).
 
+MAIN SETTING'S ORIGINAL RUNS (--setting main_orig; Amendment 41, 15 December 2026)
+-------------------------------------------------------------------------------------
+The study's own 28-px runs (31_entangling_range, 43_new_arms) carry no bb/img keys
+and were trained on the per-seed feature caches. Their test features are taken here
+from the gate bank (ResNet-18, 28 px), which Amendment 37's gate showed to be
+bit-identical to those caches (largest difference 0.0); the integrity check below
+confirms it run by run. Nothing else changes.
+
 INTEGRITY
 ---------
 A rebuilt model counts only if it reproduces the test probabilities its
@@ -110,14 +118,14 @@ def run(S, out_dir, part):
             done[name] = dict(e, status="no weights file")
             continue
         seed, C, c = int(k["seed"]), num_classes_of(k["dataset"]), r.get("config", {})
-        bb = str(k["bb"]) if "bb" in k else None
-        img = int(k["img"]) if "img" in k else None
+        bb = str(k["bb"]) if "bb" in k else S.get("feat_bb")
+        img = int(k["img"]) if "img" in k else S.get("feat_img")
         config.set_determinism(seed)
         args = dict(n_layers=c.get("n_layers"), seed=seed, build_backbone=False,
                     use_tanh=c.get("use_tanh"), angle_scale=c.get("angle_scale"),
                     bottleneck_policy=c.get("bottleneck_policy"), head_rank=c.get("head_rank"))
         args = {a: v for a, v in args.items() if a in accepted and v is not None}
-        if bb is not None:
+        if bb is not None and "bb" in k:
             args["feature_dim"] = config.FEATURE_DIMS[bb]
         model = build_arm(k["arm"], d=4, num_classes=C, **args).to(dev)
         if c.get("bottleneck_policy") in ("pca", "pca_scaled"):
@@ -195,7 +203,7 @@ def summary(S, out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--setting", required=True, choices=["main", "E6", "E1", "E2", "E5"])
+    ap.add_argument("--setting", required=True, choices=["main", "main_orig", "E6", "E1", "E2", "E5"])
     ap.add_argument("--ns", default=None, help="namespace (default the setting's runs; Amendment 39: 53_pca_scaled)")
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--part", default="1/1")
@@ -204,6 +212,11 @@ def main():
     if args.setting == "main":
         S = {"backbone": config.A39_MAIN["backbone"], "imgsize": config.A39_MAIN["imgsize"],
              "runs": config.A39_NS, "name": "main"}
+    elif args.setting == "main_orig":
+        if not args.ns:
+            raise SystemExit("--setting main_orig needs --ns (31_entangling_range or 43_new_arms)")
+        S = {"backbone": None, "imgsize": None, "runs": args.ns, "name": "main_orig",
+             "feat_bb": config.A39_MAIN["backbone"], "feat_img": config.A39_MAIN["imgsize"]}
     else:
         S = dict(config.STAGE3_SETTINGS[args.setting], name=args.setting)
     if args.ns:

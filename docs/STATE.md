@@ -1,6 +1,6 @@
 # Project State
 
-**Updated:** 14 December 2026. This is the handoff document.
+**Updated:** 15 December 2026. This is the handoff document.
 
 ## Now: Amendment 33 (exploratory), stage 1
 
@@ -60,6 +60,9 @@
 - **Stage-3 rates:** E6, E1 and E2 recorded in the plan. E6 runs and circuit re-execution done (LQ: 3,120
   IDENTICAL); E1 runs done, LQ E1 in progress; E2 and E5 tuned (E5 TS pending).
 - **Amendment 39:** main, E6 and E1 runs done (6,400 of 9,600); E2 and E5 after their TS.
+- **Amendment 41** (approved 15 December; exploratory; saved runs only): does input saturation go with the
+  no-CNOT result? `scripts/analyse_amendment41.py`; roles A41s (main-setting saturation from the gate bank) and
+  A41 (the analysis), any CPU, after E2's and E5's SAT.
 - **Amendment 40** (approved 13 December; exploratory; saved predictions only):
   `scripts/analyse_amendment40.py`, notebook roles A40a (seed sets), A40b (BloodMNIST), A40c1 (C1 at 224 px),
   A40c (duplicates), A40d (rates at n = 5), A40e (prediction ledger), any CPU. Details fixed in the Record of

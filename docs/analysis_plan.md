@@ -3944,3 +3944,30 @@ Role TS of `49_e5_tune` (Amendment 16(a) rule, before any E5 confirmatory outcom
 
 All are interior to the grid. The selection file is `selections/49_e5_tune.json` on Drive.
 
+---
+
+## Record of 15 December 2026: Amendment 41, details fixed in its code before any of its analyses was computed (no analysis changed)
+
+**Code:**
+- `scripts/analyse_amendment41.py`;
+- `scripts/stage3_saturation.py --setting main_orig`;
+- notebook roles `A41s` (the main setting's saturation) and `A41` (the analysis), in cell 24 of `scripts/s3_colab.ipynb`;
+- `tests/test_amendment41.py`.
+
+**Main setting's arms:** Amendment 33's E3 pair. The VQC is the default VQC of `31_entangling_range`, selected by the predicate of `analyse_amendment33.Sides.default`. The no-CNOT circuit is from `43_new_arms`, at its selected rate (`Sides.new`). Both use the 40 confirmatory seeds, d = 4 and all four datasets.
+
+**Stage-3 settings' arms:** the learned-projection VQC and no-CNOT circuit at the setting's tuned rates (`analyse_stage3.want`).
+
+**Main-setting saturation:** the runs carry no bb/img keys and were trained on the per-seed caches. Their test features are taken from the gate bank (ResNet-18, 28 px), which Amendment 37's gate showed to be bit-identical to those caches. Each rebuilt model must reproduce its stored test predictions within 1e-5, or it is left out with its status.
+
+**Per-run AUC:** macro one-vs-rest, from the run's stored test predictions (recorded runs).
+
+**A and B:**
+- Runs are paired by seed within each cell.
+- A cell where n_active does not vary has no correlation; it is left out and counted.
+- Intervals: B = 2000 resamples of the seeds within each cell (the same draw for both arms of a pair), percentile 95%, random seed 41.
+
+**The reading's "link":**
+- A: the VQC's interval lies below 0 at a given n in some setting.
+- B: the interval excludes 0.
+
