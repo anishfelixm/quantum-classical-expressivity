@@ -3892,3 +3892,55 @@ The fresh seeds have no saturation run, so none is reported for them.
 - A: about 3 h.
 - D and E: minutes.
 
+---
+
+## Amendment 41 — written 15 December 2026: does input saturation explain the no-CNOT result? (exploratory; saved runs only)
+
+**Why.** The saturation outputs of E6 and E1 (Amendment 37, descriptive) show that the CNOT circuit's learned projection is often stuck at the ends of the squash. The no-CNOT circuit's is not, and the no-CNOT circuit beats the VQC in every setting so far (E3, Amendment 33; D-P5). Mean n_active at n = 5:
+
+| Setting | VQC | no-CNOT | matched | sine |
+|---|---|---|---|---|
+| E6 | 2.37 | 3.34 | 3.26 | 2.94 |
+| E1 | 2.59 | 3.99 | 3.75 | 3.91 |
+
+One possible story is that the CNOTs make training push the inputs to the ends of the squash, so the circuit uses fewer inputs and scores lower. This has not been tested. Saturation is measured after training, so it may follow from a weaker fit rather than cause it. The question was raised by results already seen, so **every result of this amendment is exploratory**.
+
+### 1. What is already known
+The recorded results of the main study's angle-scale (`19_angle`), tanh (`20_tanh`, `36_nosquash`) and E8 latent-saturation (`28_latent_saturation`) experiments are quoted beside the new analyses. Nothing is recomputed for them.
+
+### 2. New analyses (saved weights and predictions only)
+For every setting with saturation outputs (main, E6, E1, E2, E5), at n = 5 and n = 100:
+- **A. Within an arm.** For the VQC and the no-CNOT circuit: in each (dataset, n) cell, the Spearman correlation between a run's n_active and its test AUC over the seeds, and its mean over cells.
+- **B. Between the arms.** Across every (setting, dataset, n) cell: the Spearman correlation between the cell's no-CNOT − VQC AUC difference and its no-CNOT − VQC n_active difference.
+- **C. Main setting.** The no-CNOT circuit's saturation (E8 measured only the VQC and the matched head), and the VQC's for all 40 seeds, computed from the weights saved by their re-executions with the measure of `scripts/stage3_saturation.py`.
+
+Intervals come from resampling seeds within cells (B = 2000). Nothing is decided by a threshold.
+
+### 3. Fixed reading
+- **No link in A and no link in B:** "saturation does not account for the no-CNOT result"; the pattern is reported as an observation only.
+- **A negative link within the VQC (A), or a link in B:** "saturation is associated with the no-CNOT result (exploratory; not shown to be its cause)".
+  - A causal test would need new runs that change saturation and nothing else. That would be a separate amendment, with its prediction written before any run.
+  - Whether to run it is the PI's decision then.
+- **In every case**, the paper states that saturation is measured after training, so the direction of the link is unknown.
+
+### 4. Cost
+Analysis only, any CPU: about 1–2 h, plus about 1 h for the main setting's saturation. It runs after E2's and E5's role SAT.
+
+**Approved** by the PI on 15 December 2026 (17:59 IST), before any of these analyses was computed.
+
+---
+
+## Record of 15 December 2026: E5 learning-rate selections
+
+Role TS of `49_e5_tune` (Amendment 16(a) rule, before any E5 confirmatory outcome) selected:
+
+| Arm | Rate |
+|---|---|
+| `fourier_rff` | 1e-03 |
+| `matched_param_fullrank` | 1e-03 |
+| `matched_sine` | 3e-03 |
+| `quantum_vqc` | 1e-03 |
+| `quantum_vqc_nocnot` | 1e-03 |
+
+All are interior to the grid. The selection file is `selections/49_e5_tune.json` on Drive.
+
