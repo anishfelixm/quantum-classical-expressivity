@@ -3971,3 +3971,57 @@ All are interior to the grid. The selection file is `selections/49_e5_tune.json`
 - A: the VQC's interval lies below 0 at a given n in some setting.
 - B: the interval excludes 0.
 
+
+---
+
+## Record of 16 December 2026: the gate bank is not bit-identical to the 10 October caches (corrects wording in Amendment 39 and in the record of 15 December; changes where role A41s reads its features; no analysis changed)
+
+**What happened.** Role A41s rebuilt the main setting's runs on test features from the gate bank (ResNet-18, 28 px). The integrity check rejected almost every run: 960 of 960 in `31_entangling_range` (median difference 2.6e-3, largest 2.6e-2) and 1,279 of 1,280 in `43_new_arms` (median 2.9e-3, largest 4.9e-2). No saturation number from that pass is used.
+
+**Why.** Amendment 37's bank gate compared the bank only with Amendment 35's fresh-seed caches, built on Colab. The study's original runs on the per-seed path (31, 43 and the earlier namespaces) trained on the 10 October cache (`feature_cache_2026-10-10.tgz`), built on the study's first machine. A check on one VQC run of `C_31_entangling_range` per dataset (n = 5, seed 8):
+
+| Dataset | Feature difference (largest) | Prediction difference, 10 October cache | Prediction difference, bank |
+|---|---|---|---|
+| BloodMNIST | 8.7e-4 | 0.0 | 1.8e-3 |
+| BreastMNIST | 7.5e-4 | 0.0 | 3.1e-4 |
+| PathMNIST | 2.1e-3 | 0.0 | 5.1e-3 |
+| PneumoniaMNIST | 5.9e-4 | 0.0 | 1.1e-3 |
+
+The labels were identical in every case.
+
+**Corrections.**
+1. "Bit-identical to the per-seed caches" (Amendment 39's table and docstring; `config.py`; the record of 15 December) holds for Amendment 35's caches only. Amendment 39's results do not change: all its main-setting comparisons are within `53_pca_scaled`, so both sides read the bank. Its "unscaled" main row is a re-run on the bank, not the study's original frozen-PCA runs, and is described so.
+2. Role A41s (`stage3_saturation.py --setting main_orig --cache-dir`) reads the test features, and for a frozen-PCA run the projection's pool, from the 10 October cache: the files the runs trained on, read-only. A missing file is listed with its status and never built. The integrity check and its 1e-5 tolerance are unchanged. The first pass's files are moved to `saturation/superseded_bank/` and are not used; `analyse_amendment41.py` counts only entries marked as rebuilt from the 10 October cache.
+
+**Note (not a change).** The two seed sets of Amendment 40 part A also differ in where their features were extracted (original seeds: the 10 October cache; fresh seeds: Colab-built caches, identical to the bank). A1 therefore compares the seeds together with the feature source. Amendment 42 measures the feature source on its own.
+
+**Approved** by the PI on 16 December 2026 (10:13 IST), before the corrected saturation was computed.
+
+---
+
+## Amendment 42 — written 16 December 2026: does the feature source change VQC − matched at n = 5? (exploratory)
+
+**Why.** Amendment 40 part A compared two seed sets that differ in two ways: the seeds (the original 40 against Amendment 35's fresh 40), and where their features were made (the 10 October cache against Colab-built caches identical to the gate bank). The two feature sources differ by up to about 2e-3 (record of 16 December). So A1 ("original − fresh") tests the seeds together with the feature source. This amendment measures the feature source on its own.
+
+**What is run.**
+- Namespace `54_feature_source`; the 40 confirmatory seeds; n = 5; all four datasets; d = 4.
+- Arms: the original seeds' two sides of Amendment 40 part A (`analyse_amendment33.Sides.default`): the VQC of `31_entangling_range` (both rates 1e-2) and the matched head of `32_squash` (with the squash), each with the command-line settings of the runs it repeats.
+- The only change: features from the gate bank (ResNet-18, 28 px; keys `bb=resnet18_l3`, `img=28`) instead of the 10 October cache.
+- Colab CPU (AMD EPYC 7B12), like the originals. Every run is re-executed and must be IDENTICAL.
+- 2 arms × 4 datasets × 40 seeds = 320 runs.
+
+**What is compared.** D(5) = Δ_bank(5) − Δ_cache(5), where Δ = VQC − matched AUC at n = 5, paired by seed and dataset (the same seeds on both sides). Δ_cache(5) is the original value (+0.0155 [+0.0044, +0.0270]). Method: the nested bootstrap engine (B = 2000), as in Amendment 40 part A. The without-clipping analysis is printed beside, with the same draws. Descriptive only: per arm, the per-run AUC difference (bank run − cache run, same seed).
+
+**Prediction (fixed now).** F-P1: D(5)'s 95% interval contains 0. Basis: rebuilding the trained models on the other features moved their test probabilities by at most 5e-3; moving training from GPU to CPU moved Δ(5) by 0.0013 (+0.0142 to +0.0155).
+
+**Reading (fixed now).**
+- Interval contains 0: "changing only the feature source gave no detectable change in VQC − matched at n = 5 (D = x [lo, hi])". A1 is then read as a comparison of seed sets, within D's precision.
+- Interval excludes 0: "A1 compares the seeds together with the feature source, and the two cannot be separated". This sentence is added wherever A1 is reported.
+- Either way, Amendment 40's pooled wording does not change.
+
+**Cost.** About 1.5 session-hours with re-execution (about 300 circuit and 1,900 classical runs per session-hour on Colab CPU, measured over all four datasets including PathMNIST in stage 1; re-execution doubles it).
+
+**Scope.** n = 5 only, where part A's wording rests. Nothing else is re-run.
+
+**Approved** by the PI on 16 December 2026 (10:13 IST), before any run for it.
+
