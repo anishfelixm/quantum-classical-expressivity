@@ -4025,3 +4025,22 @@ The labels were identical in every case.
 
 **Approved** by the PI on 16 December 2026 (10:13 IST), before any run for it.
 
+---
+
+## Record of 16 December 2026: Amendment 42 and the A41s correction, details fixed in their code before any of their runs or analyses (no analysis changed)
+
+**Code:**
+- `scripts/analyse_amendment42.py`; `config.A42_NS`; namespace 54 known to `replay.py` (CPU-recorded) and `build_unclipped_view.py`;
+- `scripts/stage3_saturation.py --setting main_orig --cache-dir`; `analyse_amendment41.sat_entries` counts only 10-October-cache entries for the main setting;
+- notebook: roles `A42r` (runs, re-execution, unclipped re-runs, defaults check; AMD EPYC 7B12) and `A42` (analysis; any CPU) in cell 25; role `A41s` in cell 24 extracts the 10 October cache and moves the first pass's files apart; the helpers `link_any`, `to_art` and `oct10_cache` now sit in cell 6;
+- `tests/test_amendment42.py`; `tests/test_amendment40.py` and `tests/test_amendment41.py` updated for the notebook and saturation changes.
+
+**Runs.** `01_frozen_backbone_ablation.py --arms <arm> --dims 4 --regimes 5 --lr-head 1e-2 --backbone resnet18_l3 --imgsize 28 --experiment 54_feature_source`, plus `--lr-quantum 1e-2` for the VQC (as `31_entangling_range`) and `--with-tanh` for the matched head (as `32_squash`). No training curves (`--train-history` off, as in 31 and 32). Threads: VQC 2, matched 1 (the counts with which Amendment 33's defaults check reproduced both sources).
+
+**An added gate (not in the amendment's text; decided before any run).** The defaults check of Amendment 33, at this commit: its code re-executes seed 42's runs of `31_entangling_range` (VQC) and `32_squash` (matched), all 20 cells, on the 10 October cache, and every one must be IDENTICAL. Then the code is the same on both sides of D and the features are the only change. Its records go to `stage3/a42/` on Drive, apart from Amendment 33's `D_` records. The analysis role refuses to run until it has passed.
+
+**Analysis.**
+- One cell per dataset at n = 5 with four arms on the same 40 seeds: `vb`, `mb` (54) and `vc`, `mc` (31, 32). The predicates are `Sides.default`'s, plus "no bb/img" for the cache side and "bb=resnet18_l3, img=28, nothing else set" for the bank side.
+- One nested-bootstrap draw (13_family_table's: images and seed positions resampled within the cell) serves all four arms; the statistic returns Δ_bank, Δ_cache and D. Pooled with equal weight per dataset. Per-cell random seed `13_family_table.cell_seed("a42_feature_source", cell)`; the analysis without clipping uses the same seeds (views `X_54`, `X_31`, `X_32`).
+- Descriptive: each dataset's D with its interval; per arm and dataset, the per-run AUC difference bank − cache (mean, SD, largest absolute value).
+- Δ_cache's point estimate must agree with Amendment 40's +0.0155; its interval comes from other draws.

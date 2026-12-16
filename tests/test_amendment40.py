@@ -208,5 +208,5 @@ def test_notebook_roles():
     src = "\n".join(c["source"] for c in nb["cells"])
     for role in ("A40a", "A40b", "A40c1", "A40c", "A40d", "A40e"):
         assert f'"{role}"' in src
-    assert 'assert ROLE in ("X", "CL", "PX") + A40_ROLES or cpu == "AMD EPYC 7B12"' in src
+    assert 'assert ROLE in ("X", "CL", "PX", "A42") + A40_ROLES or cpu == "AMD EPYC 7B12"' in src   # A42: 16 Dec
     assert "tests/test_amendment40.py" in src

@@ -1,6 +1,6 @@
 # Project State
 
-**Updated:** 15 December 2026. This is the handoff document.
+**Updated:** 16 December 2026. This is the handoff document.
 
 ## Now: Amendment 33 (exploratory), stage 1
 
@@ -61,8 +61,13 @@
   IDENTICAL); E1 runs done, LQ E1 in progress; E2 and E5 tuned (E5 TS pending).
 - **Amendment 39:** main, E6 and E1 runs done (6,400 of 9,600); E2 and E5 after their TS.
 - **Amendment 41** (approved 15 December; exploratory; saved runs only): does input saturation go with the
-  no-CNOT result? `scripts/analyse_amendment41.py`; roles A41s (main-setting saturation from the gate bank) and
-  A41 (the analysis), any CPU, after E2's and E5's SAT.
+  no-CNOT result? `scripts/analyse_amendment41.py`; roles A41s (main-setting saturation) and A41 (the analysis),
+  any CPU, after E2's and E5's SAT. **Record of 16 December:** the gate bank is not bit-identical to the 10 October
+  caches the original runs trained on (differences up to about 2e-3), so A41s now reads the 10 October cache; the
+  first pass (gate bank) failed its integrity check and is kept apart, unused.
+- **Amendment 42** (approved 16 December; exploratory): the original seeds' VQC and matched at n = 5 again, with
+  the gate bank's features and nothing else changed (`54_feature_source`), to measure the feature source behind
+  Amendment 40's A1. Roles A42r (runs, re-execution, defaults check; AMD EPYC 7B12) and A42 (analysis).
 - **Amendment 40** (approved 13 December; exploratory; saved predictions only):
   `scripts/analyse_amendment40.py`, notebook roles A40a (seed sets), A40b (BloodMNIST), A40c1 (C1 at 224 px),
   A40c (duplicates), A40d (rates at n = 5), A40e (prediction ledger), any CPU. Details fixed in the Record of

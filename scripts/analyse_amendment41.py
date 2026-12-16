@@ -19,7 +19,8 @@ THE DATA
 --------
 Per run, at n = 5 and n = 100:
     n_active  from scripts/stage3_saturation.py's per-run files (the four angles of the trained model, rebuilt
-              from the weights its re-execution saved and checked against its stored predictions to 1e-5);
+              from the weights its re-execution saved and checked against its stored predictions to 1e-5; the
+              main setting's runs on the 10 October cache they trained on - record of 16 December 2026);
     test AUC  macro one-vs-rest, from the run's stored test predictions (13_family_table.auc_batch).
 The arms, each at the rate the existing analyses use:
     main  VQC default (31_entangling_range; Amendment 33's reference VQC) and no-CNOT (43_new_arms, its selected
@@ -65,13 +66,17 @@ SETTINGS = ("main", "E6", "E1", "E2", "E5")
 B_DEFAULT = 2000
 
 
-def sat_entries(sat_dir, ns):
-    """name -> per-run saturation entry, from every part file of the namespace (status ok only)."""
+ORIG_FEATURES = "10 October cache"     # stage3_saturation.FEATURES_ORIG (record of 16 December 2026)
+
+
+def sat_entries(sat_dir, ns, need_features=None):
+    """name -> per-run saturation entry, from every part file of the namespace (status ok only). For the main
+    setting's runs, only entries rebuilt from the 10 October cache they trained on (need_features)."""
     out = {}
     for p in sorted(glob.glob(os.path.join(sat_dir, f"stage3_saturation_{ns}.part*of*.json"))):
         with open(p) as f:
             for name, e in json.load(f).items():
-                if e.get("status") == "ok":
+                if e.get("status") == "ok" and (need_features is None or e.get("features") == need_features):
                     out[name] = e
     return out
 
@@ -104,7 +109,7 @@ def collect(ctx, setting, sat_dir, selection_dir, root):
     cells = defaultdict(lambda: defaultdict(dict))
     missing = defaultdict(int)
     for arm, ns, want in sides(setting, selection_dir, root):
-        sat = sat_entries(sat_dir, ns)
+        sat = sat_entries(sat_dir, ns, ORIG_FEATURES if setting == "main" else None)
         for r in ctx.shards.load_all(ns):
             k = r["keys"]
             if str(k["regime"]) not in REGIMES or not want(k):

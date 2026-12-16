@@ -134,14 +134,23 @@ STAGE3_PCA_ARMS = ("quantum_vqc", "matched_param_fullrank")
 # Amendment 39 (13 December 2026): the frozen PCA projection with each coordinate
 # scaled to spread 1, for VQC and matched, in the study's setting and in every
 # stage-3 setting; one namespace, the setting in its keys. The study's setting
-# reads the ResNet-18 28-px bank (bit-identical to the per-seed caches: the bank
-# gate), so it is keyed bb=resnet18_l3, img=28. In the study's setting the
-# unscaled PCA arms run here too, for a comparison within one namespace.
+# reads the ResNet-18 28-px bank, so it is keyed bb=resnet18_l3, img=28. (The
+# bank gate showed the bank bit-identical to Amendment 35's Colab-built caches;
+# the 10 October caches of the original seeds differ from it by up to about 2e-3:
+# record of 16 December 2026.) In the study's setting the unscaled PCA arms run
+# here too, so every main-setting comparison is within one namespace and one
+# feature source.
 A39_NS = "53_pca_scaled"
 A39_MAIN = {"backbone": "resnet18_l3", "imgsize": 28,
             # The study's tuned rates (01_frozen_tuned; Amendment 35 used them).
             "rates": {"quantum_vqc": 1e-2, "matched_param_fullrank": 1e-2}}
 A39_ARMS = ("quantum_vqc", "matched_param_fullrank")
+
+# Amendment 42 (16 December 2026): the original seeds' VQC (31_entangling_range's
+# settings) and matched head (32_squash's) at n = 5, with features from the gate
+# bank instead of the 10 October cache - the feature source, and nothing else,
+# changed. Keyed bb=resnet18_l3, img=28 (A39_MAIN's setting).
+A42_NS = "54_feature_source"
 
 VQC_LAYERS = 2                 # default depth
 VQC_LAYERS_PILOT = [1, 2, 4]   # depth sweep: manifold dim 3*L*d = 12/24/48

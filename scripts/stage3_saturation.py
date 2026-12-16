@@ -25,13 +25,23 @@ a null result would then mean "the inputs are stuck", not "there is no gain".
 Reported beside the setting's predictions. It decides nothing: no test, no
 threshold (Amendment 37).
 
-MAIN SETTING'S ORIGINAL RUNS (--setting main_orig; Amendment 41, 15 December 2026)
+MAIN SETTING'S ORIGINAL RUNS (--setting main_orig; Amendment 41, 15 December 2026;
+corrected by the record of 16 December 2026)
 -------------------------------------------------------------------------------------
 The study's own 28-px runs (31_entangling_range, 43_new_arms) carry no bb/img keys
-and were trained on the per-seed feature caches. Their test features are taken here
-from the gate bank (ResNet-18, 28 px), which Amendment 37's gate showed to be
-bit-identical to those caches (largest difference 0.0); the integrity check below
-confirms it run by run. Nothing else changes.
+and were trained on the per-seed feature caches of the 10 October backup
+(feature_cache_2026-10-10.tgz, built on the study's first machine). Their test
+features are read here from those same files (--cache-dir, read-only; a missing
+file is listed with its status and never built), and for a frozen-PCA run the
+projection's pool from the same backup (<dataset>__rfull__s0.pt).
+
+Why not the gate bank, as first written. Amendment 37's gate showed the bank
+bit-identical to Amendment 35's per-seed caches, which were built on Colab. The 10
+October caches differ from the bank by up to about 2e-3 (a check on one run per
+dataset, 16 December: rebuilt from the 10 October cache every model reproduced its
+stored predictions exactly; from the bank it missed by 3e-4 to 5e-3). The first
+pass read the bank, and the integrity check below rejected 2,239 of its 2,240 runs;
+none of its numbers is used (its files are kept apart, in superseded_bank/).
 
 INTEGRITY
 ---------
@@ -78,6 +88,20 @@ def file_key(S):
     return S["runs"] if S["runs"] != config.A39_NS else f"{S['runs']}_{S['name']}"
 
 
+FEATURES_ORIG = "10 October cache"
+
+
+def cache_split(cache_dir, dataset, regime, seed, split, dev):
+    """(features of one split of a per-seed cache file, None), or (None, why). Read-only: never builds a file
+    (building one would draw from the global random stream, and would not be the file the run read)."""
+    import torch
+    path = os.path.join(cache_dir, f"{dataset}__r{regime}__s{seed}.pt")
+    if not os.path.exists(path):
+        return None, "no cache file"
+    blob = torch.load(path, map_location="cpu", weights_only=True)
+    return blob[f"{split}_x"].to(dev), None
+
+
 def out_file(out_dir, ns, part=None):
     return os.path.join(out_dir, f"stage3_saturation_{ns}" + (f".part{part}" if part else "") + ".json")
 
@@ -112,14 +136,16 @@ def run(S, out_dir, part):
         if name in done:
             continue
         e = {"label": label_of(k), "dataset": k["dataset"], "seed": int(k["seed"])}
+        if S.get("cache_dir"):
+            e["features"] = FEATURES_ORIG
         rr = r.get("recorded") or {}
         wfile = os.path.join(config.ARTIFACT_ROOT, rr.get("weights_file", ""))
         if not rr.get("weights_file") or not os.path.exists(wfile):
             done[name] = dict(e, status="no weights file")
             continue
         seed, C, c = int(k["seed"]), num_classes_of(k["dataset"]), r.get("config", {})
-        bb = str(k["bb"]) if "bb" in k else S.get("feat_bb")
-        img = int(k["img"]) if "img" in k else S.get("feat_img")
+        bb = str(k["bb"]) if "bb" in k else None
+        img = int(k["img"]) if "img" in k else None
         config.set_determinism(seed)
         args = dict(n_layers=c.get("n_layers"), seed=seed, build_backbone=False,
                     use_tanh=c.get("use_tanh"), angle_scale=c.get("angle_scale"),
@@ -129,7 +155,14 @@ def run(S, out_dir, part):
             args["feature_dim"] = config.FEATURE_DIMS[bb]
         model = build_arm(k["arm"], d=4, num_classes=C, **args).to(dev)
         if c.get("bottleneck_policy") in ("pca", "pca_scaled"):
-            model.fit_bottleneck(m01.get_pool_features(k["dataset"], backbone=bb, imgsize=img))
+            if S.get("cache_dir"):             # main_orig: the pool of the same backup
+                pool, why = cache_split(S["cache_dir"], k["dataset"], "full", m01.POOL_SEED, "train", dev)
+                if why:
+                    done[name] = dict(e, status="no pool " + why)
+                    continue
+                model.fit_bottleneck(pool)
+            else:
+                model.fit_bottleneck(m01.get_pool_features(k["dataset"], backbone=bb, imgsize=img))
         sd = torch.load(wfile, map_location=dev, weights_only=True)
         missing = [n for n, p in model.named_parameters() if p.requires_grad and n not in sd]
         unexpected = [n for n in sd if n not in model.state_dict()]
@@ -138,9 +171,16 @@ def run(S, out_dir, part):
             continue
         model.load_state_dict(sd, strict=False)
         model.eval()
-        loaders, _ = m01.get_features(k["dataset"], str(k["regime"]), seed, bb, img)
+        if S.get("cache_dir"):                 # main_orig: the files the run trained on
+            test_x, why = cache_split(S["cache_dir"], k["dataset"], str(k["regime"]), seed, "test", dev)
+            if why:
+                done[name] = dict(e, status=why)
+                continue
+        else:
+            loaders, _ = m01.get_features(k["dataset"], str(k["regime"]), seed, bb, img)
+            test_x = loaders["test"].feats
         with torch.no_grad():
-            logits, z = model.forward_from_features(loaders["test"].feats, return_latent=True)
+            logits, z = model.forward_from_features(test_x, return_latent=True)
             P = torch.softmax(logits, dim=1).double().cpu().numpy()
         stored, labels = shards.load_predictions(cns, **k)
         if stored is None or stored.shape != P.shape:
@@ -174,6 +214,9 @@ def summary(S, out_dir):
     for p in sorted(glob.glob(out_file(out_dir, ns, "*of*"))):
         with open(p) as f:
             done.update(json.load(f))
+    if S["name"] == "main_orig":               # only entries read from the 10 October cache count
+        done = {n: (e if e.get("features") == FEATURES_ORIG else dict(e, status="superseded (gate bank)"))
+                for n, e in done.items()}
     from collections import Counter, defaultdict
     status = Counter(e["status"].split(" (")[0] for e in done.values())
     by = defaultdict(list)
@@ -195,6 +238,7 @@ def summary(S, out_dir):
     out = out_file(out_dir, ns)
     with open(out + ".tmp", "w") as f:
         json.dump({"setting": S["name"], "summary": summ, "status": dict(status), "worst_integrity": worst,
+                   "features": FEATURES_ORIG if S["name"] == "main_orig" else "feature bank of the setting",
                    "boundary": BOUNDARY, "regimes": list(REGIMES), "git_sha": config.git_sha(),
                    "note": "descriptive (Amendment 37); decides nothing"}, f, indent=1)
     os.replace(out + ".tmp", out)
@@ -207,6 +251,8 @@ def main():
     ap.add_argument("--ns", default=None, help="namespace (default the setting's runs; Amendment 39: 53_pca_scaled)")
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--part", default="1/1")
+    ap.add_argument("--cache-dir", default=None,
+                    help="main_orig only: the extracted 10 October per-seed caches (read-only)")
     ap.add_argument("--summary-only", action="store_true")
     args = ap.parse_args()
     if args.setting == "main":
@@ -215,9 +261,13 @@ def main():
     elif args.setting == "main_orig":
         if not args.ns:
             raise SystemExit("--setting main_orig needs --ns (31_entangling_range or 43_new_arms)")
+        if not args.summary_only and not (args.cache_dir and os.path.isdir(args.cache_dir)):
+            raise SystemExit("--setting main_orig needs --cache-dir: the extracted 10 October caches")
         S = {"backbone": None, "imgsize": None, "runs": args.ns, "name": "main_orig",
-             "feat_bb": config.A39_MAIN["backbone"], "feat_img": config.A39_MAIN["imgsize"]}
+             "cache_dir": args.cache_dir}
     else:
+        if args.cache_dir:
+            raise SystemExit("--cache-dir is for --setting main_orig only")
         S = dict(config.STAGE3_SETTINGS[args.setting], name=args.setting)
     if args.ns:
         S["runs"] = args.ns

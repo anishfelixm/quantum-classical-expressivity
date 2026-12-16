@@ -5,8 +5,9 @@ AMENDMENT 41: the code, checked before any of its analyses is computed (15 Decem
    cells where n_active does not vary are left out and counted.
 2. B (between the arms) pairs the two arms by seed and correlates the cell means of the differences.
 3. The reading follows the amendment's fixed rule.
-4. stage3_saturation.py's main_orig setting filters to runs without bb/img keys and takes the gate bank's
-   features; the notebook has the two roles.
+4. stage3_saturation.py's main_orig setting filters to runs without bb/img keys and reads the 10 October cache
+   the runs trained on (record of 16 December 2026; first written with the gate bank's features); the notebook
+   has the two roles.
 
 Run:  python -m pytest tests/test_amendment41.py -v
 """
@@ -81,7 +82,7 @@ def test_reading_rule():
 
 def test_main_orig_setting_and_notebook_roles():
     src = open(os.path.join(SCRIPTS, "stage3_saturation.py")).read()
-    assert '"main_orig"' in src and 'S.get("feat_bb")' in src
+    assert '"main_orig"' in src and "--cache-dir" in src        # the 10 October cache (record of 16 December)
     a3 = _load("analyse_stage3")
     S = {"backbone": None, "imgsize": None}
     assert a3.setting_keys_ok({"arm": "quantum_vqc"}, S)

@@ -27,8 +27,11 @@ WHAT IS COMPARED (namespace 53_pca_scaled; 40 confirmatory seeds; n = 5-100)
     E6, E1, E2, E5  vqc_scaling, mat_scaling against the unscaled PCA runs of
                     the setting's own run namespace (same seeds and images)
 "main" is the study's setting: ResNet-18 at 28 px, read from its bank (keys
-bb=resnet18_l3, img=28; the bank gate showed it bit-identical to the per-seed
-caches). Rates: main, the study's tuned 1e-2 for both arms; E-settings, the
+bb=resnet18_l3, img=28). The bank gate showed the bank bit-identical to Amendment
+35's Colab-built caches; the 10 October caches of the original runs differ from it
+by up to about 2e-3 (record of 16 December 2026). Every main-setting comparison
+here is within 53_pca_scaled, so both of its sides read the bank, and its
+"unscaled" row is a re-run on the bank, not the study's original frozen-PCA runs. Rates: main, the study's tuned 1e-2 for both arms; E-settings, the
 rate their tuning selected for the learned arm (Amendment 16(a)).
 
 PREDICTIONS (fixed now; Amendment 33's reading; BH within each analysis, m = 5)
