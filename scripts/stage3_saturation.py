@@ -79,7 +79,8 @@ def saturation(z, scale):
 
 
 def label_of(k):
-    bn = {"pca": " (frozen PCA)", "pca_scaled": " (frozen PCA, scaled)"}.get(str(k.get("bn")), "")
+    bn = {"pca": " (frozen PCA)", "pca_scaled": " (frozen PCA, scaled)",
+          "pca_common": " (frozen PCA, common divisor)"}.get(str(k.get("bn")), "")
     return f"{k['arm']}{bn} n={k['regime']}"
 
 
@@ -154,7 +155,7 @@ def run(S, out_dir, part):
         if bb is not None and "bb" in k:
             args["feature_dim"] = config.FEATURE_DIMS[bb]
         model = build_arm(k["arm"], d=4, num_classes=C, **args).to(dev)
-        if c.get("bottleneck_policy") in ("pca", "pca_scaled"):
+        if c.get("bottleneck_policy") in ("pca", "pca_scaled", "pca_common"):
             if S.get("cache_dir"):             # main_orig: the pool of the same backup
                 pool, why = cache_split(S["cache_dir"], k["dataset"], "full", m01.POOL_SEED, "train", dev)
                 if why:

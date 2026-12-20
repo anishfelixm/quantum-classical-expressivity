@@ -152,6 +152,15 @@ A39_ARMS = ("quantum_vqc", "matched_param_fullrank")
 # changed. Keyed bb=resnet18_l3, img=28 (A39_MAIN's setting).
 A42_NS = "54_feature_source"
 
+# Amendments 43-49 (plan text committed 20 December 2026, before any code).
+A43_NS = "55_rate_n5"                  # per-n rates at n = 5 (confirmatory seeds)
+A45_NS = "56_pca_common"               # one common divisor for the frozen PCA
+A44_TUNE_NS = "57_pca_tune"            # rate tuning of the frozen-PCA arms (pca, pca_scaled, pca_common)
+A44_RERUN_NS = "58_pca_retuned"        # conditional: arms whose tuned rate differs, re-run
+A46_TUNE_NS, A46_NS = "59_vqc_gain_tune", "60_vqc_gain"       # the VQC with input gains
+A47_TUNE_NS, A47_NS = "61_sine_elem_tune", "62_sine_elem"     # the elementwise sinusoid
+A49_TUNE_NS, A49_NS = "63_bounded_tune", "64_bounded"         # bounded matched, E-settings
+
 VQC_LAYERS = 2                 # default depth
 VQC_LAYERS_PILOT = [1, 2, 4]   # depth sweep: manifold dim 3*L*d = 12/24/48
 VQC_LAYERS_SWEEP = [1, 2, 4, 8]  # 8 gives 96 params > the 81-dim span at d=4
@@ -311,7 +320,7 @@ LOW_RANK_SWEEP = [0, 1, 2, 4, 8]   # 8, 16, 24, 40, 72 params at d=4
 #
 # Both frozen variants are run: if the head ordering is the same under an
 # optimal projection and a random one, the result is a property of the heads.
-BOTTLENECK_POLICIES = ["learned", "pca", "random", "pca_scaled"]   # pca_scaled: Amendment 39
+BOTTLENECK_POLICIES = ["learned", "pca", "random", "pca_scaled", "pca_common"]   # Amendments 39, 45
 BOTTLENECK_POLICY = "learned"
 
 # ---------------------------------------------------------------- training

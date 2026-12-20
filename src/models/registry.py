@@ -15,9 +15,10 @@ from .backbone import TruncatedResNet18, FEATURE_DIM
 from .heads import (IdentityHead, GELUHead, MatchedParamHead,
                     MatchedParamFullRankHead, LowRankHead,
                     DeepFunnelEncoder, init_weights,
-                    MatchedBoundedHead, MatchedSineHead)
+                    MatchedBoundedHead, MatchedSineHead,
+                    SineElementwiseHead, nocnot_coefficients)
 from .classical_fourier import FourierExactHead, FourierRFFHead
-from .quantum_vqc import VQCHead
+from .quantum_vqc import VQCHead, VQCGainHead
 
 # The angle scale was previously hardcoded to pi/2. It is a free hyperparameter
 # that has never been tuned and it bounds absolute VQC performance, so it now
@@ -45,14 +46,18 @@ ARM_NAMES = ["linear", "mlp", "deep_funnel", "matched_param",
              # Amendment 33 (9 December 2026). New names, so no existing shard
              # key changes.
              "matched_bounded", "matched_sine",
-             "quantum_vqc_frozen", "quantum_vqc_nocnot"]
+             "quantum_vqc_frozen", "quantum_vqc_nocnot",
+             # Amendments 46 and 47 (20 December 2026). New names, so no
+             # existing shard key changes.
+             "quantum_vqc_gain", "sine_elementwise"]
 
 QUANTUM_ARMS = ("quantum_vqc", "quantum_reupload",
                 "quantum_rich", "quantum_rich_padded",
                 "quantum_basic", "quantum_vqc_range1",
-                "quantum_vqc_frozen", "quantum_vqc_nocnot")
-# "pca_scaled": Amendment 39 (13 December 2026). A new name, so no existing key changes.
-BOTTLENECK_POLICIES = ("learned", "pca", "random", "pca_scaled")
+                "quantum_vqc_frozen", "quantum_vqc_nocnot", "quantum_vqc_gain")
+# "pca_scaled": Amendment 39 (13 December 2026); "pca_common": Amendment 45 (17 December
+# 2026). New names, so no existing key changes.
+BOTTLENECK_POLICIES = ("learned", "pca", "random", "pca_scaled", "pca_common")
 
 
 class SeededDropout(nn.Module):
@@ -173,6 +178,15 @@ class BottleneckModel(nn.Module):
     are at an unusable scale". Spread 1 is fixed in advance, not tuned: it puts
     about 7% of Gaussian inputs beyond the saturation level (|z| > 1.83).
 
+    "pca_common" (Amendment 45, 17 December 2026): the same frozen directions,
+    all d coordinates divided by ONE number, the root-mean-square of their d
+    spreads on the pool. WHY: pca_scaled changes two things against pca - the
+    inputs' overall size, and their relative size (the weak 3rd and 4th
+    coordinates are enlarged far more than the 1st). pca_common keeps the
+    relative sizes of pca and the total input variance (d) of pca_scaled, so
+    pca_scaled - pca_common isolates the equalisation and pca_common - pca the
+    overall size. Fixed in advance, not tuned.
+
     AMENDMENT 33 OPTIONS (9 December 2026), all off by default
     ----------------------------------------------------------
     feature_dim     width of the backbone features. Default FEATURE_DIM (256,
@@ -267,10 +281,10 @@ class BottleneckModel(nn.Module):
         mean-squared-optimal linear compression to d dimensions. Implemented as a
         Linear with bias = -W mu, which is exactly the centred projection.
         """
-        if self.bottleneck_policy not in ("pca", "pca_scaled"):
+        if self.bottleneck_policy not in ("pca", "pca_scaled", "pca_common"):
             raise RuntimeError(
-                f"fit_bottleneck() is only valid for bottleneck_policy='pca' or "
-                f"'pca_scaled', not '{self.bottleneck_policy}'")
+                f"fit_bottleneck() is only valid for bottleneck_policy='pca', "
+                f"'pca_scaled' or 'pca_common', not '{self.bottleneck_policy}'")
 
         dev = self.bottleneck.weight.device
         X = features.detach().to(dev, torch.float32)
@@ -289,6 +303,14 @@ class BottleneckModel(nn.Module):
                 raise ValueError("a principal coordinate has zero spread on the pool")
             W = W / s[:, None]
             self.pca_scale = [float(v) for v in s]
+        elif self.bottleneck_policy == "pca_common":
+            # Amendment 45: one common divisor, the root-mean-square spread.
+            s = ((X - mu) @ W.T).std(dim=0, unbiased=False)
+            c = torch.sqrt((s ** 2).mean())
+            if not bool(c > 0):
+                raise ValueError("the principal coordinates have zero spread on the pool")
+            W = W / c
+            self.pca_scale = [float(c)] * self.d
         self.bottleneck.weight.copy_(W)
         self.bottleneck.bias.copy_(-(W @ mu))
 
@@ -349,7 +371,9 @@ class BottleneckModel(nn.Module):
         for name, p in self.named_parameters():
             if not p.requires_grad:
                 continue
-            if "q_layer" in name:
+            if "q_layer" in name or name.endswith("input_gain"):
+                # input_gain: Amendment 46's gains train with the circuit's rate
+                # (record of 18 December 2026, F6). No other arm has the name.
                 quantum.append(p)
             elif name.startswith("backbone"):
                 backbone.append(p)
@@ -536,6 +560,22 @@ def build_arm(arm, d, num_classes, n_layers=2, seed=42,
         head = VQCHead(d, n_layers=n_layers, n_uploads=1,
                        device_name=device_name, diff_method=diff_method,
                        entangle=False)
+    elif arm == "quantum_vqc_gain":
+        # Amendment 46, part 3. quantum_vqc with four trainable input gains,
+        # created after the circuit's draw, starting at 1 (see VQCGainHead).
+        head = VQCGainHead(d, n_layers=n_layers, n_uploads=1,
+                           device_name=device_name, diff_method=diff_method)
+    elif arm == "sine_elementwise":
+        # Amendment 47, part 2. The no-CNOT circuit is drawn exactly as
+        # quantum_vqc_nocnot draws it (the same random draws, so the bottleneck
+        # and classifier initialise identically), converted to its closed form,
+        # and discarded: at initialisation this head computes the same function.
+        _circuit = VQCHead(d, n_layers=n_layers, n_uploads=1,
+                           device_name=device_name, diff_method=diff_method,
+                           entangle=False)
+        a0, b0 = nocnot_coefficients(_circuit.q_layer.weights)
+        del _circuit
+        head = SineElementwiseHead(d, a0, b0)
     elif arm == "quantum_reupload":
         # R=2 by default: spectrum {-2..2}^d, 5^d basis functions, SAME parameter
         # count as quantum_vqc. Isolates spectral richness from quantum-ness.

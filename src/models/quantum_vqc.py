@@ -338,3 +338,47 @@ class VQCHead(nn.Module):
         if g is None:
             return None
         return {"mean_abs": g.abs().mean().item(), "var": g.var().item()}
+
+
+class VQCGainHead(VQCHead):
+    """
+    Amendment 46, part 3 (17 December 2026): the VQC with a trainable input gain.
+
+        angle_i = g_i * x_i,  g_i trainable, starting at 1      24 + 4 = 28 parameters
+
+    WHY. The matched head's first layer multiplies its inputs by trained weights,
+    so it can make small inputs larger or large inputs smaller. The VQC turns its
+    inputs into rotation angles directly; nothing it trains multiplies them, and
+    later rotations cannot undo a change in the encoding angle's size.
+    Hypothesis H: that is why the VQC responds more to input scale.
+
+    WHY IT IS THE FAIR CONTROL. A subclass of VQCHead with every argument of
+    quantum_vqc: the circuit and its 24 angles are drawn exactly as quantum_vqc
+    draws them, and the gains are created afterwards with torch.ones, which takes
+    no random draw. So for the same seed, at initialisation, this head computes
+    exactly quantum_vqc's function, and the bottleneck and classifier get the
+    same initial weights. The 4 extra parameters make it 28, not 24: it is never
+    compared with the matched head on AUC, only with itself (scaled - unscaled
+    projection), where the extra parameters sit on both sides of the difference.
+    The gains train with the quantum learning rate (record of 18 December 2026,
+    F6; BottleneckModel.param_groups routes "input_gain" there). With g_i > 1
+    the angle can pass +-pi/2; that is part of what an input gain does.
+
+    PREDICTION (Amendment 46, H-P2, written before any run): where the VQC
+    responds more to scale than matched (part 1), this head's scaling effect is
+    smaller than the VQC's: J = (gain scaled - gain unscaled) - (VQC scaled - VQC
+    unscaled) has the opposite sign to the VQC's own effect, interval excluding 0.
+    """
+
+    def __init__(self, d: int, **kwargs):
+        super().__init__(d, **kwargs)
+        self.input_gain = nn.Parameter(torch.ones(d))
+
+    def forward(self, z):
+        return super().forward(z * self.input_gain)
+
+    def describe(self):
+        out = super().describe()
+        out["input_gain"] = True
+        out["params"] = self.n_quantum_params + self.d
+        return out

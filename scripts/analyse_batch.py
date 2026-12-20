@@ -1,0 +1,837 @@
+"""
+AMENDMENTS 43-49: THE AUC CONTRASTS AND THE SELECTION VERDICTS. Exploratory, every part. No training.
+
+    python scripts/analyse_batch.py --family a43  --setting E5 --selection-dir <drive>/selections --cache-dir <...>
+    python scripts/analyse_batch.py --family a43  --setting E5 ... --unclipped        (the same draws)
+    families: a43 a44a a44b a44c a45 a46p1 a46p3 a47 a49a a49b
+
+Written on 20 December 2026, after the plan text of Amendments 43-49 was committed and BEFORE any run or
+analysis of them. Every prediction and reading below is the plan's; the sign of each is asserted in
+tests/test_batch43_49_analysis.py (the lesson of the record of 18 December 2026 on Amendment 41).
+
+THE ENGINE
+----------
+The study's nested bootstrap (13_family_table: test images and seed positions resampled within a cell,
+B = 2000, per-cell generator seeded from the group and the cell), with two statistics:
+    diff  [AUC(a) - AUC(b)]                                         one contrast
+    dd    [AUC(a1) - AUC(b1), AUC(a0) - AUC(b0), the difference]   four sides on one draw (Amendment 42's)
+A cell is one (dataset, n) with every side on the same 40 confirmatory seeds; a missing seed stops the
+family. Pooled with equal weight over the four datasets at each n; BH over the n of one output (m = the
+number of n); the pooled row without BloodMNIST and the per-dataset rows are printed beside. Cells are
+cached by their content, so the pass without clipping (views X_) recomputes only the cells that differ,
+with the same generator seeds: the same draws.
+
+WHERE EACH SIDE COMES FROM (records of 16 and 18 December 2026)
+-----------------------------------------------------------------
+main, learned projection: the CPU runs of the study's main contrasts on the 10 October cache - VQC
+    31_entangling_range (both rates 1e-2), matched 32_squash (with the squash), sine, no-CNOT and bounded
+    matched 43_new_arms at the rates of 42_lr_new_arms. Amendment 43's per-n VQC: 55_rate_n5, the same cache.
+main, frozen PCA: 53_pca_scaled (the gate bank; keys bb=resnet18_l3, img=28), rate 1e-2 for both arms.
+E-settings: the setting's own namespace at its tuned rates (analyse_stage3), frozen PCA at the rate of its
+    learned arm (Amendment 16(a)).
+New arms: their batch namespaces at the rate selected for the setting (09_lr_selection.py --summary-only
+    --only-bb --only-img --tag <setting>, written to selections/lr_selection_<namespace>_<setting>.json).
+"""
+import argparse
+import hashlib
+import importlib
+import json
+import os
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "src"))
+sys.path.insert(0, HERE)
+ft = importlib.import_module("13_family_table")
+
+VQC, MATCHED, SINE, NOCNOT = "quantum_vqc", "matched_param_fullrank", "matched_sine", "quantum_vqc_nocnot"
+BOUNDED, GAIN, SELEM, FOURIER = "matched_bounded", "quantum_vqc_gain", "sine_elementwise", "fourier_rff"
+SETTINGS = ("main", "E6", "E1", "E2", "E5")
+REGIMES = (5, 10, 20, 50, 100)
+SEEDS = 40
+LEAVE_OUT = "bloodmnist"
+EQUIV = 0.01                      # Amendments 47 (P47-2) and 49 (P49-B1): the interval inside +-0.01
+CP1_LEVEL = 3.5                   # Amendment 44 C-P1
+NS31, NS32, NS43, NS53 = "31_entangling_range", "32_squash", "43_new_arms", "53_pca_scaled"
+NS = {"a43": "55_rate_n5", "a45": "56_pca_common", "a44t": "57_pca_tune", "a44r": "58_pca_retuned",
+      "a46t": "59_vqc_gain_tune", "a46": "60_vqc_gain", "a47t": "61_sine_elem_tune", "a47": "62_sine_elem",
+      "a49t": "63_bounded_tune", "a49": "64_bounded"}
+MAIN_BANK = {"backbone": "resnet18_l3", "imgsize": 28}
+MAIN_RATE = 1e-2                  # the study's rate: 31's VQC, and both arms of 53 in the main setting
+LR42 = "lr_selection_42_lr_new_arms.json"
+OTHER_KEYS = ("wd", "dropout", "fpen", "notanh", "rank", "L", "as")
+
+# Amendment 43: each arm's best validation rate at n = 5 (Amendment 40 part D), where it differs from its
+# pooled rate. Fixed by the plan's table; every other arm keeps its pooled runs.
+A43_PERN = {("main", VQC): 3e-2, ("E1", VQC): 3e-2, ("E2", VQC): 1e-2,
+            ("E5", VQC): 3e-3, ("E5", MATCHED): 3e-3, ("E6", MATCHED): 3e-3}
+# RT-P1: the sign of R (VQC - matched, per-n minus pooled) predicted from part D's validation change.
+RT_P1 = {"main": +1, "E6": -1, "E1": +1, "E2": +1, "E5": +1}
+RT_P2 = {"sine_vs_matched": {"E6": -1, "E5": -1}, "vqc_vs_sine": {"main": +1, "E1": +1, "E2": +1, "E5": +1}}
+# Amendment 46 H-P1: the direction in which scaling moved each setting's inputs (Amendment 37's spreads:
+# ResNet-18 0.1-0.4, enlarged; DenseNet and ViT 2-6, shrunk). The matched head's input gain should move
+# against it: log(gain_scaled / gain_unscaled) < 0 where enlarged, > 0 where shrunk.
+SCALING_ENLARGES = {"main": True, "E1": True, "E6": False, "E2": False, "E5": False}
+
+
+# ================================================================== settings, rates, predicates
+def confirmatory_seeds():
+    import config
+    s = list(config.CONFIRMATORY_SEEDS)
+    assert len(s) == SEEDS and len(set(s)) == SEEDS
+    return s
+
+
+def setting(name, cache=False):
+    """Keys of a setting. main: the gate bank, or (cache=True) the 10 October cache (no bb, no img)."""
+    import config
+    if name == "main":
+        if cache:
+            return {"name": "main", "backbone": None, "imgsize": None, "runs": None, "tune": None}
+        return dict(MAIN_BANK, name="main", runs=None, tune=None)
+    return dict(config.STAGE3_SETTINGS[name], name=name)
+
+
+def keys_in_setting(k, S):
+    if S["backbone"] is None:
+        if "bb" in k:
+            return False
+    elif str(k.get("bb")) != S["backbone"]:
+        return False
+    if S["imgsize"] is None:
+        return "img" not in k
+    return str(k.get("img")) == str(S["imgsize"])
+
+
+def rate_ok(k, key, rate):
+    return key in k and f"{float(k[key]):.0e}" == f"{float(rate):.0e}"
+
+
+def want(arm, rate, S, bn=None):
+    """One side: the arm at its rate (both rates for a circuit), in setting S, projection bn exactly (None =
+    learned, key absent), a confirmatory seed, no other option set."""
+    seeds = set(confirmatory_seeds())
+
+    def f(k):
+        if k["arm"] != arm or int(k["seed"]) not in seeds or not rate_ok(k, "lrh", rate):
+            return False
+        if arm.startswith("quantum") and not rate_ok(k, "lrq", rate):
+            return False
+        if (str(k.get("bn")) != bn) if bn else ("bn" in k):
+            return False
+        if not keys_in_setting(k, S) or str(k.get("aug", "0")) != "0":
+            return False
+        return not any(x in k for x in OTHER_KEYS)
+    return f
+
+
+def main_legacy(arm, lr42=None):
+    """The main setting's learned-projection runs on the 10 October cache: analyse_amendment33.Sides.default
+    and .new, unchanged (the predicates of every reported main-setting contrast)."""
+    def no_reg(k):
+        return not any(x in k for x in ("wd", "dropout", "fpen"))
+
+    def no_bank(k):
+        return "bb" not in k and "img" not in k
+    if arm == VQC:
+        return NS31, lambda k: (k["arm"] == VQC and rate_ok(k, "lrh", MAIN_RATE) and rate_ok(k, "lrq", MAIN_RATE)
+                                and no_reg(k) and no_bank(k))
+    if arm == MATCHED:
+        return NS32, lambda k: k["arm"] == MATCHED and str(k.get("notanh")) == "0" and no_reg(k) and no_bank(k)
+    rate = lr42[arm]
+    return NS43, lambda k: (k["arm"] == arm and rate_ok(k, "lrh", rate) and no_bank(k)
+                            and not any(x in k for x in ("wd", "dropout", "fpen", "notanh")))
+
+
+def read_json(path, what):
+    if not os.path.exists(path):
+        raise SystemExit(f"{what} missing: {path}")
+    with open(path) as f:
+        return json.load(f)
+
+
+class Rates:
+    """Every rate a side needs, read from the selection files on Drive (never typed in here)."""
+
+    def __init__(self, seldir, root):
+        self.seldir, self.root = seldir, root
+        self._lr42 = None
+
+    def lr42(self):
+        if self._lr42 is None:
+            p = os.path.join(self.root, LR42)
+            if not os.path.exists(p):
+                p = os.path.join(self.seldir, LR42)
+            self._lr42 = {a: float(v) for a, v in read_json(p, "42_lr_new_arms selection")["selected"].items()}
+        return self._lr42
+
+    def stage3(self, S):
+        sel = read_json(os.path.join(self.seldir, f"{S['tune']}.json"), f"{S['name']} selection")
+        return {a: float(v) for a, v in sel["selected"].items()}
+
+    def learned(self, name, arm):
+        """The rate of an arm's learned-projection runs in setting `name` (stage 3, or the main legacy runs)."""
+        if name == "main":
+            return MAIN_RATE if arm in (VQC, MATCHED) else self.lr42()[arm]
+        return self.stage3(setting(name))[arm]
+
+    def pca(self, name, arm):
+        """Amendment 39's rate for a frozen-PCA arm: main 1e-2; an E-setting, its learned arm's tuned rate."""
+        return MAIN_RATE if name == "main" else self.stage3(setting(name))[arm]
+
+    def batch(self, tune_ns, name, label):
+        sel = read_json(os.path.join(self.seldir, f"lr_selection_{tune_ns}_{name}.json"),
+                        f"{tune_ns} selection for {name}")
+        if label not in sel["selected"]:
+            raise SystemExit(f"{tune_ns} {name}: no rate for {label}")
+        return float(sel["selected"][label])
+
+
+def view(ns, unclipped):
+    return "X_" + ns if unclipped else ns
+
+
+# ================================================================== the engine
+_SHARDS = {}
+
+
+def records(ctx, ns):
+    if ns not in _SHARDS:
+        _SHARDS[ns] = ctx.shards.load_all(ns)
+        if not _SHARDS[ns]:
+            raise SystemExit(f"{ns}: no records in {ctx.config.SHARD_DIR}")
+    return _SHARDS[ns]
+
+
+def pick(ctx, ns, pred, n):
+    out = {}
+    for r in records(ctx, ns):
+        k = r["keys"]
+        if str(k["regime"]) != str(n) or int(k["dim"]) != 4 or not pred(k):
+            continue
+        d = out.setdefault(k["dataset"], {})
+        s = int(k["seed"])
+        if s in d:
+            raise RuntimeError(f"{ns}: two runs for {k['dataset']} n={n} seed {s} under one selection")
+        d[s] = r
+    return out
+
+
+def load_cells(ctx, sides, regimes, label):
+    """sides: tag -> (namespace, predicate). One cell per (dataset, n), every tag on the 40 confirmatory seeds."""
+    seeds = sorted(confirmatory_seeds())
+    cells = []
+    for n in regimes:
+        picked = {t: pick(ctx, ns, pred, n) for t, (ns, pred) in sides.items()}
+        dsets = sorted(set.union(*[set(p) for p in picked.values()]))
+        for ds in dsets:
+            have = {t: sorted(picked[t].get(ds, {})) for t in sides}
+            bad = {t: len(v) for t, v in have.items() if v != seeds}
+            if bad:
+                raise SystemExit(f"{label}: {ds} n={n}: not every side holds the 40 confirmatory seeds {bad}")
+            arms, y = {}, None
+            for t, (ns, _) in sides.items():
+                P, yt = ft._stack(ctx, ns, picked[t][ds], seeds)
+                if P is None:
+                    raise SystemExit(f"{label}: {ns} has no predictions at {ds} n={n}")
+                if y is None:
+                    y = yt
+                elif not np.array_equal(y, yt):
+                    raise RuntimeError(f"{label}: test labels differ between the sides at {ds} n={n}")
+                arms[t] = P
+            cells.append(ft._cell(ds, n, seeds, y, arms))
+    per_n = {}
+    for c in cells:
+        per_n.setdefault(int(c["regime"]), set()).add(c["dataset"])
+    if sorted(per_n) != sorted(regimes) or any(len(v) != 4 for v in per_n.values()):
+        raise SystemExit(f"{label}: need the four datasets at every n of {regimes}, found "
+                         + str({n: sorted(v) for n, v in per_n.items()}))
+    return cells
+
+
+def stat_diff(cell, idx, ss):
+    y = cell["y"][idx]
+    a = ft.auc_batch(y, cell["arms"]["a"][ss][:, idx])
+    b = ft.auc_batch(y, cell["arms"]["b"][ss][:, idx])
+    return np.array([ft._nanmean(a - b)])
+
+
+def stat_dd(cell, idx, ss):
+    y = cell["y"][idx]
+    A = {t: ft.auc_batch(y, cell["arms"][t][ss][:, idx]) for t in ("a1", "b1", "a0", "b0")}
+    d1, d0 = A["a1"] - A["b1"], A["a0"] - A["b0"]
+    return np.array([ft._nanmean(d1), ft._nanmean(d0), ft._nanmean(d1 - d0)])
+
+
+STATS = {"diff": (stat_diff, ("delta",)), "dd": (stat_dd, ("delta_1", "delta_0", "D"))}
+
+
+def cell_job(job):
+    cell, stat, B, seed = job
+    f = STATS[stat][0]
+    N, S = len(cell["y"]), cell["n_seeds"]
+    obs = f(cell, np.arange(N), np.arange(S))
+    reps = np.full((B, obs.size), np.nan)
+    rng = np.random.default_rng(seed)
+    for b in range(B):
+        idx = rng.integers(0, N, N)
+        if np.unique(cell["y"][idx]).size < 2:
+            continue
+        reps[b] = f(cell, idx, rng.integers(0, S, S))
+    return obs, reps
+
+
+def cell_hash(cell, stat, B, seed):
+    h = hashlib.sha1(json.dumps([stat, B, seed, cell["dataset"], cell["regime"], list(map(int, cell["seeds"])),
+                                 sorted(cell["arms"])]).encode())
+    h.update(np.ascontiguousarray(cell["y"]).tobytes())
+    for t in sorted(cell["arms"]):
+        h.update(np.ascontiguousarray(cell["arms"][t]).tobytes())
+    return h.hexdigest()
+
+
+def compute(name, cells, stat, B, workers, cache_dir):
+    """(obs, reps) per cell. Each cell's result is cached under its content: a cell identical in the pass
+    without clipping is read, not recomputed; a different one is drawn with the same generator seed."""
+    os.makedirs(cache_dir, exist_ok=True)
+    seeds = [ft.cell_seed(name, c) for c in cells]
+    paths = [os.path.join(cache_dir, f"{cell_hash(c, stat, B, s)}.npz") for c, s in zip(cells, seeds)]
+    todo = [i for i, p in enumerate(paths) if not os.path.exists(p)]
+    t0 = time.time()
+    jobs = [(cells[i], stat, B, seeds[i]) for i in todo]
+    if jobs:
+        if workers > 1:
+            with ProcessPoolExecutor(min(workers, len(jobs))) as ex:
+                res = list(ex.map(cell_job, jobs))
+        else:
+            res = [cell_job(j) for j in jobs]
+        for i, (o, r) in zip(todo, res):
+            np.savez(paths[i], obs=o, reps=r)
+    obs, reps = [], []
+    for p in paths:
+        z = np.load(p)
+        obs.append(z["obs"])
+        reps.append(z["reps"])
+    print(f"  {name:34s} computed {len(todo)} of {len(cells)} cells, {len(cells) - len(todo)} read from the "
+          f"cache, in {time.time() - t0:.0f}s", flush=True)
+    return obs, reps
+
+
+def summarise(name, label, cells, obs, reps, stat, B):
+    """Pooled rows per n and output (equal weight per dataset), BH over the n of each output, the pooled row
+    without BloodMNIST, and per-dataset rows (descriptive)."""
+    outs = STATS[stat][1]
+    ns = sorted({int(c["regime"]) for c in cells})
+    rows = []
+    print(f"\n--- {name}: {label}")
+    for j, out in enumerate(outs):
+        for subset, keep in (("all", lambda c: True), (f"without_{LEAVE_OUT}", lambda c: c["dataset"] != LEAVE_OUT)):
+            got = []
+            for n in ns:
+                ix = [i for i, c in enumerate(cells) if int(c["regime"]) == n and keep(c)]
+                o = ft._nanmean(np.stack([obs[i] for i in ix]), 0)
+                r = ft._nanmean(np.stack([reps[i] for i in ix]), 0)
+                st = ft.ci_p(o[j], r[:, j], B)
+                if st:
+                    got.append((n, st))
+            adj = ft.benjamini_hochberg([st["p"] for _, st in got], len(ns))
+            for (n, st), a in zip(got, adj):
+                rows.append({"analysis": name, "output": out, "row": f"n={n}", "subset": subset, **st,
+                             "p_adj_within": float(a)})
+                if subset == "all":
+                    flag = "CI excludes 0" if st["ci_lo"] > 0 or st["ci_hi"] < 0 else ""
+                    print(f"    {out:8s} n={n:<4d} {st['estimate']:+.4f} [{st['ci_lo']:+.4f},{st['ci_hi']:+.4f}]"
+                          f"  p {st['p']:.4f}  p_adj {a:.4f}  {flag}")
+                else:
+                    print(f"      without {LEAVE_OUT}: {out:8s} n={n:<4d} {st['estimate']:+.4f} "
+                          f"[{st['ci_lo']:+.4f},{st['ci_hi']:+.4f}] p_adj {a:.4f}")
+        for n in ns:
+            parts = []
+            for i, c in enumerate(cells):
+                if int(c["regime"]) != n:
+                    continue
+                st = ft.ci_p(obs[i][j], reps[i][:, j], B)
+                if st:
+                    parts.append(f"{c['dataset'][:-5]} {st['estimate']:+.4f}")
+                    rows.append({"analysis": name, "output": out, "row": f"n={n}", "subset": c["dataset"],
+                                 "descriptive": True, **st})
+            print(f"      per dataset ({out}, descriptive) n={n:<4d} " + "  ".join(parts))
+    return rows
+
+
+def run_family_groups(ctx, groups, args):
+    """groups: name -> (label, stat, sides, regimes). Returns every row."""
+    rows = []
+    for name, (label, stat, sides, regimes) in groups.items():
+        cells = load_cells(ctx, sides, regimes, name)
+        obs, reps = compute(name, cells, stat, args.B, args.workers, args.cache_dir)
+        rows += summarise(name, label, cells, obs, reps, stat, args.B)
+    return rows
+
+
+def get(rows, analysis, output, n=5, subset="all"):
+    for r in rows:
+        if (r["analysis"], r["output"], r["row"], r["subset"]) == (analysis, output, f"n={n}", subset):
+            return r
+    return None
+
+
+def show(r):
+    return f"{r['estimate']:+.4f} [{r['ci_lo']:+.4f}, {r['ci_hi']:+.4f}]" if r else "not computed"
+
+
+def excludes0(r):
+    return bool(r and (r["ci_lo"] > 0 or r["ci_hi"] < 0))
+
+
+def inside(r, m):
+    return bool(r and -m <= r["ci_lo"] and r["ci_hi"] <= m)
+
+
+# ================================================================== Amendment 43
+def a43_groups(name, rates, u):
+    """Three contrasts at n = 5, each as dd: (per-n) - (pooled) on one draw. R = output D."""
+    S = setting(name)
+    seeds_main_cache = setting("main", cache=True)
+
+    def pooled(arm):
+        if name == "main":
+            ns, pred = main_legacy(arm, rates.lr42() if arm == SINE else None)
+            return view(ns, u), pred
+        return view(S["runs"], u), want(arm, rates.learned(name, arm), S)
+
+    def pern(arm):
+        r = A43_PERN.get((name, arm))
+        if r is None:
+            return pooled(arm)
+        SS = seeds_main_cache if name == "main" else S
+        return view(NS["a43"], u), want(arm, r, SS)
+    out = {}
+    for short, a, b in (("vqc_vs_matched", VQC, MATCHED), ("sine_vs_matched", SINE, MATCHED),
+                        ("vqc_vs_sine", VQC, SINE)):
+        if (name, a) not in A43_PERN and (name, b) not in A43_PERN:
+            continue                                       # neither rate changes: R is 0 by construction
+        out[f"a43_{name.lower()}_{short}"] = (
+            f"{name}: {short.replace('_vs_', ' - ')}; delta_1 per-n rates, delta_0 one rate (reported), D = R",
+            "dd", {"a1": pern(a), "b1": pern(b), "a0": pooled(a), "b0": pooled(b)}, (5,))
+    return out
+
+
+def a43_evaluate(name, rows):
+    ev = {}
+    for g in sorted({r["analysis"] for r in rows}):
+        short = g.split("_", 2)[2]
+        d1, d0, R = (get(rows, g, o) for o in ("delta_1", "delta_0", "D"))
+        if not (d1 and d0 and R):
+            continue
+        same_side = ((np.sign(d1["estimate"]) == np.sign(d0["estimate"]))
+                     and (excludes0(d1) == excludes0(d0))
+                     and (not excludes0(d1) or (d1["ci_lo"] > 0) == (d0["ci_lo"] > 0)))
+        reading = (f"{name}: the n = 5 result is robust to the rate rule in this setting ({short})" if same_side
+                   else f"{name}: the n = 5 result in this setting depends on the rate rule ({short})")
+        e = {"delta_pern": d1, "delta_pooled": d0, "R": R, "reading": reading}
+        if short == "vqc_vs_matched":
+            want_sign = RT_P1[name]
+            e["RT-P1"] = {"predicted_sign": want_sign, "holds": bool(np.sign(R["estimate"]) == want_sign)}
+        elif name in RT_P2.get(short, {}):
+            want_sign = RT_P2[short][name]
+            e["RT-P2"] = {"predicted_sign": want_sign, "agrees": bool(np.sign(R["estimate"]) == want_sign),
+                          "descriptive": True}
+        ev[g] = e
+    return ev
+
+
+# ================================================================== Amendment 44
+def a44a_groups(name, rates, u):
+    S = setting(name)
+    if name == "main":
+        lr = rates.lr42()
+        nc, si = main_legacy(NOCNOT, lr), main_legacy(SINE, lr)
+        m = main_legacy(MATCHED)
+        side = {NOCNOT: (view(nc[0], u), nc[1]), SINE: (view(si[0], u), si[1]), MATCHED: (view(m[0], u), m[1])}
+    else:
+        side = {a: (view(S["runs"], u), want(a, rates.learned(name, a), S)) for a in (NOCNOT, SINE, MATCHED)}
+    return {f"a44a_{name.lower()}_nocnot_vs_matched": (f"{name}: no-CNOT - matched", "diff",
+                                                       {"a": side[NOCNOT], "b": side[MATCHED]}, REGIMES),
+            f"a44a_{name.lower()}_nocnot_vs_sine": (f"{name}: no-CNOT - sine", "diff",
+                                                    {"a": side[NOCNOT], "b": side[SINE]}, REGIMES)}
+
+
+A44B_LABELS = [f"{a}@{bn}" for a in (VQC, MATCHED) for bn in ("pca", "pca_scaled", "pca_common")]
+
+
+def a44b_verdicts(rates):
+    """B-P1 per arm, projection and setting: the selected rate equals the rate used (Amendment 39's)."""
+    out, reruns = {}, []
+    for name in SETTINGS:
+        for label in A44B_LABELS:
+            arm, bn = label.split("@")
+            sel = rates.batch(NS["a44t"], name, label)
+            used = rates.pca(name, arm)
+            holds = f"{sel:.0e}" == f"{used:.0e}"
+            out[f"{name} {label}"] = {"selected": sel, "used": used, "B-P1": "HOLDS" if holds else "FAILS",
+                                      "reading": ("the rate is excluded as a reason for this arm's result"
+                                                  if holds else "re-run at the selected rate (58_pca_retuned); "
+                                                  "reported beside the original as a sensitivity analysis")}
+            if not holds:
+                reruns.append({"setting": name, "arm": arm, "bn": bn, "rate": sel})
+    return out, reruns
+
+
+def a44c_verdicts(sat_dir):
+    """C-P1: mean n_active of the scaled projection >= 3.5 of 4, per setting (descriptive input:
+    stage3_saturation.py --ns 53_pca_scaled summaries)."""
+    out = {}
+    for name in SETTINGS:
+        p = os.path.join(sat_dir, f"stage3_saturation_53_pca_scaled_{name}.json")
+        if not os.path.exists(p):
+            out[name] = {"C-P1": "not computed", "file": p}
+            continue
+        summ = read_json(p, "saturation summary")["summary"]
+        ent = [(v["mean_n_active"], v["runs"]) for lab, v in summ.items() if "(frozen PCA, scaled)" in lab]
+        if not ent:
+            out[name] = {"C-P1": "no scaled entries"}
+            continue
+        m = float(sum(a * n for a, n in ent) / sum(n for _, n in ent))
+        holds = m >= CP1_LEVEL
+        out[name] = {"mean_n_active": m, "runs": int(sum(n for _, n in ent)), "C-P1": "HOLDS" if holds else "FAILS",
+                     "reading": ("scaling gives usable inputs: Amendment 39 tests what it meant to" if holds else
+                                 "inputs still stuck at the ends: no scale conclusion is drawn in this setting")}
+    return out
+
+
+# ================================================================== Amendment 45
+def unscaled_side(name, arm, rates, u):
+    """Unscaled frozen PCA: main 53 (bank); an E-setting, its own namespace (bn=pca)."""
+    if name == "main":
+        return view(NS53, u), want(arm, MAIN_RATE, setting("main"), bn="pca")
+    S = setting(name)
+    return view(S["runs"], u), want(arm, rates.pca(name, arm), S, bn="pca")
+
+
+def scaled_side(name, arm, rates, u):
+    return view(NS53, u), want(arm, rates.pca(name, arm), setting(name), bn="pca_scaled")
+
+
+def common_side(name, arm, rates, u):
+    return view(NS["a45"], u), want(arm, rates.pca(name, arm), setting(name), bn="pca_common")
+
+
+def a45_groups(name, rates, u):
+    g = {}
+    for arm, tag in ((VQC, "vqc"), (MATCHED, "mat")):
+        g[f"a45_{name.lower()}_{tag}_equalisation"] = (
+            f"{name}: {tag}: pca_scaled - pca_common (equalisation)", "diff",
+            {"a": scaled_side(name, arm, rates, u), "b": common_side(name, arm, rates, u)}, REGIMES)
+        g[f"a45_{name.lower()}_{tag}_size"] = (
+            f"{name}: {tag}: pca_common - pca (overall size)", "diff",
+            {"a": common_side(name, arm, rates, u), "b": unscaled_side(name, arm, rates, u)}, REGIMES)
+    g[f"a45_{name.lower()}_common_vqc_vs_matched"] = (
+        f"{name}: VQC - matched, pca_common", "diff",
+        {"a": common_side(name, VQC, rates, u), "b": common_side(name, MATCHED, rates, u)}, REGIMES)
+    return g
+
+
+A45_READINGS = {(True, False): "the scaling effect comes from equalising the coordinates, not from their overall size",
+                (False, True): "the scaling effect comes from the overall size of the inputs",
+                (True, True): "both the overall size and the equalisation matter",
+                (False, False): "neither part alone is resolved at this sample size"}
+
+
+def a45_evaluate(name, rows):
+    ev = {}
+    for tag in ("vqc", "mat"):
+        e = get(rows, f"a45_{name.lower()}_{tag}_equalisation", "delta")
+        s = get(rows, f"a45_{name.lower()}_{tag}_size", "delta")
+        if e and s:
+            ev[f"{name} {tag}"] = {"equalisation": e, "size": s,
+                                   "reading": A45_READINGS[(excludes0(e), excludes0(s))]}
+    return ev
+
+
+# ================================================================== Amendment 46
+def a46p1_groups(name, rates, u):
+    return {f"a46p1_{name.lower()}_I": (
+        f"{name}: I = (VQC scaled - unscaled) - (matched scaled - unscaled); D = I", "dd",
+        {"a1": scaled_side(name, VQC, rates, u), "b1": unscaled_side(name, VQC, rates, u),
+         "a0": scaled_side(name, MATCHED, rates, u), "b0": unscaled_side(name, MATCHED, rates, u)}, REGIMES)}
+
+
+def a46p1_evaluate(name, rows):
+    r = get(rows, f"a46p1_{name.lower()}_I", "D")
+    vqc = get(rows, f"a46p1_{name.lower()}_I", "delta_1")
+    if not (r and vqc):
+        return {}
+    established = excludes0(r) and np.sign(r["estimate"]) == np.sign(vqc["estimate"])
+    return {name: {"I": r, "vqc_scaling": vqc, "established": bool(established),
+                   "reading": ("the VQC responds more to input scale than the matched head" if established
+                               else "no difference in scale response is established")}}
+
+
+def a46p3_groups(name, rates, u):
+    S = setting(name)
+    g_s = (view(NS["a46"], u), want(GAIN, rates.batch(NS["a46t"], name, f"{GAIN}@pca_scaled"), S, bn="pca_scaled"))
+    g_u = (view(NS["a46"], u), want(GAIN, rates.batch(NS["a46t"], name, f"{GAIN}@pca"), S, bn="pca"))
+    return {f"a46p3_{name.lower()}_J": (
+        f"{name}: J = (gain scaled - gain unscaled) - (VQC scaled - VQC unscaled); D = J", "dd",
+        {"a1": g_s, "b1": g_u, "a0": scaled_side(name, VQC, rates, u), "b0": unscaled_side(name, VQC, rates, u)},
+        REGIMES)}
+
+
+def a46p3_evaluate(name, rows, part1):
+    J = get(rows, f"a46p3_{name.lower()}_J", "D")
+    vqc = get(rows, f"a46p3_{name.lower()}_J", "delta_0")
+    if not (J and vqc):
+        return {}
+    est = bool(part1.get(name, {}).get("established"))
+    hp2 = bool(excludes0(J) and np.sign(J["estimate"]) == -np.sign(vqc["estimate"]))
+    e = {"J": J, "vqc_scaling": vqc, "part1_established": est}
+    if est:
+        e["H-P2"] = "HOLDS" if hp2 else "FAILS"
+        e["reading_if_H-P1_also_holds"] = ("the VQC's larger response to input scale is explained, at least in part, "
+                                           "by its lack of a trainable input gain" if hp2 else
+                                           "the missing input gain does not explain the VQC's larger response to scale")
+    else:
+        e["H-P2"] = "descriptive (part 1 found no difference in this setting)"
+    return {name: e}
+
+
+# ================================================================== Amendment 47
+def a47_groups(name, rates, u):
+    if name == "main":
+        S = setting("main", cache=True)
+        lr = rates.lr42()
+        others = {a: (view(main_legacy(a, lr)[0], u), main_legacy(a, lr)[1]) for a in (NOCNOT, VQC, MATCHED)}
+    else:
+        S = setting(name)
+        others = {a: (view(S["runs"], u), want(a, rates.learned(name, a), S)) for a in (NOCNOT, VQC, MATCHED)}
+    se = (view(NS["a47"], u), want(SELEM, rates.batch(NS["a47t"], name, SELEM), S))
+    return {f"a47_{name.lower()}_{tag}": (f"{name}: sine_elementwise - {lab}", "diff", {"a": se, "b": others[a]},
+                                          REGIMES)
+            for a, tag, lab in ((NOCNOT, "vs_nocnot", "no-CNOT"), (VQC, "vs_vqc", "VQC"),
+                                (MATCHED, "vs_matched", "matched"))}
+
+
+def a47_evaluate(name, rows):
+    r = get(rows, f"a47_{name.lower()}_vs_nocnot", "delta")
+    if not r:
+        return {}
+    if inside(r, EQUIV):
+        v, text = "HOLDS", ("an 8-parameter classical elementwise sinusoid reproduces the no-CNOT circuit; its "
+                            "advantage over the VQC comes from its restricted function class, not from anything quantum")
+    elif r["ci_lo"] > EQUIV:
+        v, text = "FAILS", ("the classical form of the same function class does better than the circuit; the "
+                            "parametrisation matters")
+    elif r["ci_hi"] < -EQUIV:
+        v, text = "FAILS", ("the circuit's parametrisation does better than the classical form of the same function "
+                            "class; the function class alone does not explain the no-CNOT result")
+    else:
+        v, text = "FAILS", "equivalence is not resolved at this sample size"
+    return {name: {"contrast": r, "P47-2": v, "reading": text}}
+
+
+# ================================================================== Amendment 49 A
+def a49a_groups(name, rates, u):
+    if name == "main":
+        lr = rates.lr42()
+        v, b = main_legacy(VQC), main_legacy(BOUNDED, lr)
+        sides = {"a": (view(v[0], u), v[1]), "b": (view(b[0], u), b[1])}
+    else:
+        S = setting(name)
+        sides = {"a": (view(S["runs"], u), want(VQC, rates.learned(name, VQC), S)),
+                 "b": (view(NS["a49"], u), want(BOUNDED, rates.batch(NS["a49t"], name, BOUNDED), S))}
+    return {f"a49a_{name.lower()}_vqc_vs_bounded": (f"{name}: VQC - bounded matched (R4's contrast)", "diff",
+                                                    sides, REGIMES)}
+
+
+# ================================================================== Amendment 49 B
+SPLIT_SEED = 20261209              # Amendment 33 C2's split, unchanged
+GRID = np.round(np.arange(-3.0, 3.0 + 1e-9, 0.1), 10)
+PASSES = 3
+
+
+def halves(y):
+    """Amendment 33 C2's split, the same function: one stratified random split of the test images into halves
+    A and B (numpy.default_rng(20261209)); index arrays."""
+    c33 = importlib.import_module("checks_amendment33")
+    return c33.halves(y, SPLIT_SEED)
+
+
+def balanced_accuracy(y, pred, C):
+    rec = [np.mean(pred[y == c] == c) for c in range(C) if np.any(y == c)]
+    return float(np.mean(rec))
+
+
+def rechosen_rule(P, y, C):
+    """The decision rule chosen on half A, maximising balanced accuracy. Binary: a threshold on p(class 1)
+    over every distinct score (ties to the value closest to 0.5). Multi-class: additive per-class offsets to the
+    log-probabilities, by coordinate ascent over GRID, PASSES passes, classes in index order."""
+    if C == 2:
+        s = P[:, 1]
+        best, best_t = -1.0, 0.5
+        for t in np.unique(s):
+            ba = balanced_accuracy(y, (s >= t).astype(int), 2)
+            if ba > best + 1e-12 or (abs(ba - best) <= 1e-12 and abs(t - 0.5) < abs(best_t - 0.5)):
+                best, best_t = ba, float(t)
+        return ("threshold", best_t)
+    L = np.log(np.clip(P, 1e-12, 1.0))
+    off = np.zeros(C)
+    best = balanced_accuracy(y, np.argmax(L + off, 1), C)
+    for _ in range(PASSES):
+        for c in range(C):
+            for g in GRID:
+                trial = off.copy()
+                trial[c] = g
+                ba = balanced_accuracy(y, np.argmax(L + trial, 1), C)
+                if ba > best + 1e-12:
+                    best, off = ba, trial
+    return ("offsets", off)
+
+
+def apply_rule(rule, P):
+    kind, v = rule
+    if kind == "threshold":
+        return (P[:, 1] >= v).astype(int)
+    return np.argmax(np.log(np.clip(P, 1e-12, 1.0)) + v, 1)
+
+
+def run_ba(P, y):
+    """Balanced accuracy on half B with the argmax rule and with the rule re-chosen on half A."""
+    C = P.shape[1]
+    A, Bh = halves(y)                  # index arrays
+    rule = rechosen_rule(P[A], y[A], C)
+    return (balanced_accuracy(y[Bh], np.argmax(P[Bh], 1), C), balanced_accuracy(y[Bh], apply_rule(rule, P[Bh]), C))
+
+
+def a49b(ctx, name, rates, B):
+    """VQC - matched balanced accuracy at n = 5 on half B: argmax and re-chosen rule. Seed bootstrap within cells
+    (B draws), pooled with equal weight over datasets."""
+    if name == "main":
+        sides = {"v": main_legacy(VQC), "m": main_legacy(MATCHED)}
+    else:
+        S = setting(name)
+        sides = {"v": (S["runs"], want(VQC, rates.learned(name, VQC), S)),
+                 "m": (S["runs"], want(MATCHED, rates.learned(name, MATCHED), S))}
+    seeds = sorted(confirmatory_seeds())
+    per = {}
+    for t, (ns, pred) in sides.items():
+        for ds, recs in pick(ctx, ns, pred, 5).items():
+            if sorted(recs) != seeds:
+                raise SystemExit(f"a49b {name}: {ns} {ds} lacks confirmatory seeds")
+            for s in seeds:
+                P, y = ctx.shards.load_predictions(ns, **recs[s]["keys"])
+                if P is None:
+                    raise SystemExit(f"a49b {name}: no predictions {ns} {ds} seed {s}")
+                per[(t, ds, s)] = run_ba(np.asarray(P, np.float64), np.asarray(y).ravel().astype(int))
+    dsets = sorted({k[1] for k in per})
+    if len(dsets) != 4:
+        raise SystemExit(f"a49b {name}: {len(dsets)} datasets")
+    rng = np.random.default_rng(ft.cell_seed("a49b", {"dataset": name, "regime": "5"}))
+    out = {}
+    for j, rule in enumerate(("argmax", "rechosen")):
+        D = np.array([[per[("v", ds, s)][j] - per[("m", ds, s)][j] for s in seeds] for ds in dsets])
+        obs = float(D.mean(1).mean())
+        reps = np.array([np.mean([D[i, rng.integers(0, len(seeds), len(seeds))].mean() for i in range(len(dsets))])
+                         for _ in range(B)])
+        st = ft.ci_p(obs, reps, B)
+        out[rule] = dict(st, per_dataset={ds: float(D[i].mean()) for i, ds in enumerate(dsets)})
+    r = out["rechosen"]
+    if name in ("E5", "E6"):
+        holds = inside(r, EQUIV)
+        out["P49-B1"] = "HOLDS" if holds else "FAILS"
+        out["reading"] = ("the VQC's advantage in thresholded metrics comes from where its default threshold falls, "
+                          "not from better ranking of the images" if holds else
+                          "the VQC's thresholded advantage persists with a re-chosen threshold, so it is not only a "
+                          "threshold effect")
+    else:
+        out["P49-B1"] = "comparison setting (descriptive)"
+    print(f"\n--- a49b {name}: VQC - matched balanced accuracy at n = 5, half B")
+    for rule in ("argmax", "rechosen"):
+        print(f"    {rule:9s} {show(out[rule])}  per dataset "
+              + "  ".join(f"{d[:-5]} {v:+.4f}" for d, v in out[rule]["per_dataset"].items()))
+    print(f"    P49-B1: {out['P49-B1']}" + (f" -> {out['reading']}" if "reading" in out else ""))
+    return out
+
+
+# ================================================================== main
+FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a45": a45_groups, "a46p1": a46p1_groups,
+            "a46p3": a46p3_groups, "a47": a47_groups, "a49a": a49a_groups}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--family", required=True,
+                    choices=sorted(FAMILIES) + ["a44b", "a44c", "a49b"])
+    ap.add_argument("--setting", default=None, choices=SETTINGS)
+    ap.add_argument("--selection-dir", required=True)
+    ap.add_argument("--cache-dir", default=None)
+    ap.add_argument("--sat-dir", default=None, help="a44c: where the 53_pca_scaled saturation summaries are")
+    ap.add_argument("--part1", default=None, help="a46p3: the json of a46p1 for the same setting (recorded)")
+    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument("--B", type=int, default=ft.B_DEFAULT)
+    ap.add_argument("--unclipped", action="store_true")
+    args = ap.parse_args()
+    ctx = ft.Ctx()
+    root = ctx.config.ARTIFACT_ROOT
+    rates = Rates(args.selection_dir, root)
+    suffix = "_unclipped" if args.unclipped else ""
+    if args.B != ft.B_DEFAULT:
+        print(f"!!! B={args.B}: TESTING ONLY - do not quote these numbers !!!")
+    head = f"{args.family}{' ' + args.setting if args.setting else ''}{' WITHOUT CLIPPING' if args.unclipped else ''}"
+    print(f"AMENDMENTS 43-49 | {head} | B={args.B} | sha={ctx.config.git_sha()[:8]} (exploratory)", flush=True)
+
+    result = {"family": args.family, "setting": args.setting, "B": args.B, "git_sha": ctx.config.git_sha(),
+              "unclipped": args.unclipped}
+    if args.family == "a44b":
+        v, reruns = a44b_verdicts(rates)
+        for key, e in v.items():
+            print(f"  {key:44s} selected {e['selected']:.0e}  used {e['used']:.0e}  B-P1 {e['B-P1']}")
+        result.update(verdicts=v, reruns=reruns)
+        print(f"  re-runs needed (58_pca_retuned): {len(reruns)}")
+    elif args.family == "a44c":
+        v = a44c_verdicts(args.sat_dir or os.path.join(root, "saturation"))
+        for name, e in v.items():
+            print(f"  {name:5s} " + json.dumps(e))
+        result["verdicts"] = v
+    elif args.family == "a49b":
+        if args.unclipped:
+            raise SystemExit("a49b reads stored predictions; its runs are the recorded ones (no clipping view)")
+        result["result"] = a49b(ctx, args.setting, rates, args.B)
+    else:
+        if not args.setting:
+            raise SystemExit("--setting is needed")
+        if args.family == "a49a" and args.setting != "main" and args.setting not in ("E6", "E1", "E2", "E5"):
+            raise SystemExit("a49a: main or an E-setting")
+        args.cache_dir = args.cache_dir or os.path.join(root, "batch_stats_cache")
+        groups = FAMILIES[args.family](args.setting, rates, args.unclipped)
+        rows = run_family_groups(ctx, groups, args)
+        result["rows"] = rows
+        ev = {}
+        if args.family == "a43":
+            ev = a43_evaluate(args.setting, rows)
+        elif args.family == "a45":
+            ev = a45_evaluate(args.setting, rows)
+        elif args.family == "a46p1":
+            ev = a46p1_evaluate(args.setting, rows)
+        elif args.family == "a46p3":
+            p1 = read_json(args.part1, "a46p1 result") if args.part1 else {}
+            ev = a46p3_evaluate(args.setting, rows, p1.get("evaluation", {}))
+        elif args.family == "a47":
+            ev = a47_evaluate(args.setting, rows)
+        result["evaluation"] = ev
+        print("\n" + "=" * 78 + f"\n{args.family} {args.setting}: PREDICTIONS AND READINGS (exploratory)\n" + "=" * 78)
+        for key, e in ev.items():
+            print(f"{key}: " + json.dumps({k: (show(v) if isinstance(v, dict) and "ci_lo" in v else v)
+                                           for k, v in e.items()}))
+    out = os.path.join(root, f"batch_{args.family}{'_' + args.setting if args.setting else ''}{suffix}.json")
+    with open(out, "w") as f:
+        json.dump(result, f, indent=1, default=lambda o: o.item() if isinstance(o, np.generic) else str(o))
+    print(f"\nWritten: {out}")
+
+
+if __name__ == "__main__":
+    main()

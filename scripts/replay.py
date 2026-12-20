@@ -181,7 +181,8 @@ import predict_cold_runs as pcr    # noqa: E402
 
 QUANTUM = ("quantum_vqc", "quantum_reupload", "quantum_rich", "quantum_rich_padded", "quantum_basic",
            "quantum_vqc_range1",
-           "quantum_vqc_frozen", "quantum_vqc_nocnot")                 # Amendment 33
+           "quantum_vqc_frozen", "quantum_vqc_nocnot",                 # Amendment 33
+           "quantum_vqc_gain")                                         # Amendment 46
 SCRIPT_01 = "01_frozen_backbone_ablation.py"
 SOURCES = {ns: SCRIPT_01 for ns in (
     "01_frozen_tuned", "14_readout", "15_dim8", "16_dim16", "17_fulldata", "18_depth",
@@ -193,7 +194,10 @@ SOURCES = {ns: SCRIPT_01 for ns in (
     "44_fresh_seeds",                                  # 44: Amendment 35
     "46_e1", "48_e2", "50_e5", "52_e6",                # stage 3 (Amendments 33, 35-37)
     "53_pca_scaled",                                   # Amendment 39
-    "54_feature_source")}                              # Amendment 42
+    "54_feature_source",                               # Amendment 42
+    "55_rate_n5", "56_pca_common", "58_pca_retuned",   # Amendments 43, 45, 44 B
+    "60_vqc_gain", "62_sine_elem", "64_bounded")}      # Amendments 46, 47, 49 A
+BATCH_TUNE = ("57_pca_tune", "59_vqc_gain_tune", "61_sine_elem_tune", "63_bounded_tune")  # 44 B, 46, 47, 49
 STAGE3_TUNE = ("45_e1_tune", "47_e2_tune", "49_e5_tune", "51_e6_tune")
 SOURCES.update({"03_robustness_v2": "03_robustness_evaluation.py",
                 "09_lr_selection": "09_lr_selection.py",
@@ -202,6 +206,7 @@ SOURCES.update({"03_robustness_v2": "03_robustness_evaluation.py",
                 "38_lr_fourier_nosquash": "09_lr_selection.py", # Amendment 32
                 "42_lr_new_arms": "09_lr_selection.py",         # Amendment 33
                 **{ns: "09_lr_selection.py" for ns in STAGE3_TUNE},  # stage 3
+                **{ns: "09_lr_selection.py" for ns in BATCH_TUNE},   # Amendments 44 B-49
                 "10_capacity": "10_capacity_sweep.py",
                 "12_bottleneck": "12_bottleneck_ablation.py"})
 CROSS_DEVICE = {"17_fulldata", "31_entangling_range", "32_squash", "34_lr_inherited",
@@ -212,7 +217,10 @@ CROSS_DEVICE = {"17_fulldata", "31_entangling_range", "32_squash", "34_lr_inheri
                 "45_e1_tune", "46_e1", "47_e2_tune", "48_e2",                      # stage 3
                 "49_e5_tune", "50_e5", "51_e6_tune", "52_e6",
                 "53_pca_scaled",                                                   # Amendment 39
-                "54_feature_source"}                                               # Amendment 42
+                "54_feature_source",                                               # Amendment 42
+                "55_rate_n5", "56_pca_common", "57_pca_tune", "58_pca_retuned",    # Amendments 43-45
+                "59_vqc_gain_tune", "60_vqc_gain", "61_sine_elem_tune", "62_sine_elem",  # 46, 47
+                "63_bounded_tune", "64_bounded"}                                   # 49 A
 
 
 def on_cpu_original(source):
@@ -406,7 +414,10 @@ def run_one(mod, source, target, rec):
                      **({"head_rank": int(k["rank"])} if "rank" in k else {}),
                      **({"use_tanh": False} if str(k.get("notanh")) == "1" else {}),
                      **({"backbone": str(k["bb"])} if "bb" in k else {}),
-                     **({"imgsize": int(k["img"])} if "img" in k else {}))
+                     **({"imgsize": int(k["img"])} if "img" in k else {}),
+                     # Amendment 44 B: a frozen projection, keyed only when set. A commit
+                     # whose run_cell lacks the argument cannot have recorded the key.
+                     **({"bottleneck": str(k["bn"])} if "bn" in k else {}))
     elif fname == "10_capacity_sweep.py":
         mod.EXPERIMENT = target
         mod.run_cell(k["dataset"], int(k["regime"]), int(k["seed"]), int(k["rank"]),

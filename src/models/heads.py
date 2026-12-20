@@ -357,3 +357,91 @@ class MatchedSineHead(MatchedParamFullRankHead):
         out = super().describe()
         out["variant"] = "sine nonlinearity in place of GELU"
         return out
+
+
+# ---------------------------------------------------------------- Amendment 47
+def nocnot_coefficients(weights):
+    """
+    The no-CNOT circuit in closed form (Amendment 47, 18 December 2026).
+
+    On each qubit the no-CNOT head (quantum_vqc_nocnot: entangle=False, readout
+    "single") applies RY(x_i) to |0>, giving the Bloch vector
+    (sin x_i, 0, cos x_i), then its Rot gates on that qubit only, layer by layer.
+    Rot(phi, theta, omega) = RZ(omega) RY(theta) RZ(phi) acts on the Bloch vector
+    as the rotation Rz(omega) Ry(theta) Rz(phi), so the layers make one rotation
+    M_i of 3-D space, and the measured <X_i> is the first component of M_i v:
+
+        output_i = M_i[0, 0] * sin x_i + M_i[0, 2] * cos x_i
+
+    One sinusoid of x_i per output: the 24 angles reduce to 8 numbers.
+
+    weights: tensor [L, d, 3] with weights[l, i] = (phi, theta, omega), the
+    layout of the circuit's q_layer.weights. Returns (a, b), each [d], in
+    float64, with output_i = a_i sin x_i + b_i cos x_i.
+    tests/test_amendment47.py checks this against PennyLane's Rot directly.
+    """
+    w = weights.detach().to(torch.float64)
+    L, d, _ = w.shape
+    a, b = [], []
+    for i in range(d):
+        M = torch.eye(3, dtype=torch.float64)
+        for l in range(L):
+            phi, theta, omega = w[l, i, 0], w[l, i, 1], w[l, i, 2]
+            M = _rz(omega) @ _ry(theta) @ _rz(phi) @ M
+        a.append(M[0, 0])
+        b.append(M[0, 2])
+    return torch.stack(a), torch.stack(b)
+
+
+def _rz(t):
+    c, s = torch.cos(t), torch.sin(t)
+    z, o = torch.zeros_like(t), torch.ones_like(t)
+    return torch.stack([torch.stack([c, -s, z]), torch.stack([s, c, z]), torch.stack([z, z, o])])
+
+
+def _ry(t):
+    c, s = torch.cos(t), torch.sin(t)
+    z, o = torch.zeros_like(t), torch.ones_like(t)
+    return torch.stack([torch.stack([c, z, s]), torch.stack([z, o, z]), torch.stack([-s, z, c])])
+
+
+class SineElementwiseHead(nn.Module):
+    """
+    Amendment 47 (18 December 2026): the no-CNOT circuit's function class, written
+    classically.
+
+        r_i = a_i sin z_i + b_i cos z_i          8 parameters at d = 4
+
+    WHY. Without its CNOTs the circuit computes, per output, one sinusoid of its
+    own input (nocnot_coefficients). If the no-CNOT circuit's gain over the VQC
+    comes from that restricted function class - separable, one frequency per
+    input - then this 8-parameter classical head should score the same.
+
+    WHY IT IS THE FAIR CONTROL. a and b are set from the SAME seed's initial
+    no-CNOT angles (build_arm draws the circuit exactly as quantum_vqc_nocnot does,
+    converts it and discards it), so at initialisation this head computes the
+    same function as the no-CNOT head, and the bottleneck and classifier get the
+    same initial weights. What differs is only the parametrisation (8 free
+    coefficients instead of 24 angles; the circuit's amplitude A_i <= 1 is not
+    imposed, and the linear classifier after the head absorbs it), and with it
+    the training path and how the study's weight decay acts. It is a
+    function-class control, not a parameter-matched one, and is reported so.
+
+    PREDICTION (Amendment 47, P47-2, written before any run): sine_elementwise -
+    no-CNOT at n = 5 has its 95% interval inside [-0.01, +0.01] in each setting.
+    """
+
+    def __init__(self, d: int, a_init, b_init):
+        super().__init__()
+        self.d = d
+        self.a = nn.Parameter(torch.as_tensor(a_init, dtype=torch.float32).clone())
+        self.b = nn.Parameter(torch.as_tensor(b_init, dtype=torch.float32).clone())
+        self.out_dim = d
+        self.actual_params = 2 * d
+
+    def forward(self, z):
+        return self.a * torch.sin(z) + self.b * torch.cos(z)
+
+    def describe(self):
+        return {"d": self.d, "params": self.actual_params,
+                "variant": "elementwise sinusoid (the no-CNOT circuit's function class)"}

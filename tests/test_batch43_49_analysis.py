@@ -1,0 +1,279 @@
+"""
+Analysis gates for Amendments 43-49 (scripts/analyse_batch.py, scripts/batch_rebuild.py). Written with the code,
+on 20 December 2026, before any run of the batch. Synthetic numbers only; no shard is read.
+
+The record of 18 December 2026 (Amendment 41) found a trigger written with the wrong sign. So every prediction
+here is driven once by data that should make it HOLD and once by data that should make it FAIL, and each reading
+by the case it names.
+
+Run:  python -m pytest tests/test_batch43_49_analysis.py -v
+"""
+import importlib
+import json
+import os
+import sys
+
+import numpy as np
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "src"))
+sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+ab = importlib.import_module("analyse_batch")
+br = importlib.import_module("batch_rebuild")
+
+
+def row(analysis, output, est, lo, hi, n=5, subset="all"):
+    return {"analysis": analysis, "output": output, "row": f"n={n}", "subset": subset,
+            "estimate": est, "ci_lo": lo, "ci_hi": hi, "p": 0.01}
+
+
+# ------------------------------------------------------------------ the engine
+def test_stat_dd_is_the_difference_of_the_two_contrasts():
+    rng = np.random.default_rng(0)
+    N, S = 60, 5
+    y = rng.integers(0, 2, N)
+    arms = {t: rng.random((S, N, 2)).astype(np.float32) for t in ("a1", "b1", "a0", "b0")}
+    for t in arms:
+        arms[t][..., 1] = 1 - arms[t][..., 0]
+    cell = {"y": y, "arms": arms, "n_seeds": S}
+    o = ab.stat_dd(cell, np.arange(N), np.arange(S))
+    assert abs(o[2] - (o[0] - o[1])) < 1e-6          # float32 AUCs
+    d = ab.stat_diff({"y": y, "arms": {"a": arms["a1"], "b": arms["b1"]}, "n_seeds": S}, np.arange(N), np.arange(S))
+    assert abs(d[0] - o[0]) < 1e-6
+
+
+def test_cell_cache_key_changes_with_the_data():
+    y = np.array([0, 1, 0, 1])
+    P = np.zeros((2, 4, 2), np.float32)
+    c1 = {"dataset": "x", "regime": "5", "seeds": [1, 2], "y": y, "arms": {"a": P, "b": P}}
+    c2 = dict(c1, arms={"a": P + 0.1, "b": P})
+    assert ab.cell_hash(c1, "diff", 2000, 7) == ab.cell_hash(dict(c1), "diff", 2000, 7)
+    assert ab.cell_hash(c1, "diff", 2000, 7) != ab.cell_hash(c2, "diff", 2000, 7)
+    assert ab.cell_hash(c1, "diff", 2000, 7) != ab.cell_hash(c1, "diff", 2000, 8)
+
+
+# ------------------------------------------------------------------ Amendment 43
+def _a43_rows(R_est, R_lo, R_hi, d1=(0.02, 0.005, 0.035), d0=(0.01, 0.0, 0.02), setting="main"):
+    g = f"a43_{setting.lower()}_vqc_vs_matched"
+    return [row(g, "delta_1", *d1), row(g, "delta_0", *d0), row(g, "D", R_est, R_lo, R_hi)]
+
+
+@pytest.mark.parametrize("setting,sign", sorted(ab.RT_P1.items()))
+def test_rt_p1_follows_the_predicted_sign(setting, sign):
+    good = ab.a43_evaluate(setting, _a43_rows(0.01 * sign, -0.02, 0.02, setting=setting))
+    bad = ab.a43_evaluate(setting, _a43_rows(-0.01 * sign, -0.02, 0.02, setting=setting))
+    g = f"a43_{setting.lower()}_vqc_vs_matched"
+    assert good[g]["RT-P1"]["holds"] and not bad[g]["RT-P1"]["holds"]
+
+
+def test_a43_reading_robust_vs_depends():
+    g = "a43_main_vqc_vs_matched"
+    same = ab.a43_evaluate("main", _a43_rows(0.0, -0.01, 0.01, d1=(0.02, 0.005, 0.035), d0=(0.015, 0.004, 0.03)))
+    assert "robust" in same[g]["reading"]
+    flip = ab.a43_evaluate("main", _a43_rows(0.0, -0.01, 0.01, d1=(-0.02, -0.03, -0.01), d0=(0.015, 0.004, 0.03)))
+    assert "depends" in flip[g]["reading"]
+    lost = ab.a43_evaluate("main", _a43_rows(0.0, -0.01, 0.01, d1=(0.01, -0.005, 0.02), d0=(0.015, 0.004, 0.03)))
+    assert "depends" in lost[g]["reading"]
+
+
+def test_a43_table_is_the_plans():
+    assert ab.A43_PERN == {("main", ab.VQC): 3e-2, ("E1", ab.VQC): 3e-2, ("E2", ab.VQC): 1e-2,
+                           ("E5", ab.VQC): 3e-3, ("E5", ab.MATCHED): 3e-3, ("E6", ab.MATCHED): 3e-3}
+
+
+# ------------------------------------------------------------------ Amendment 44
+class FakeRates(ab.Rates):
+    def __init__(self, sel):
+        self.sel = sel
+
+    def batch(self, tune_ns, name, label):
+        return self.sel[(name, label)]
+
+    def pca(self, name, arm):
+        return 1e-2 if name == "main" else 3e-3
+
+
+def test_b_p1_holds_when_equal_and_fails_otherwise():
+    sel = {(n, l): (1e-2 if n == "main" else 3e-3) for n in ab.SETTINGS for l in ab.A44B_LABELS}
+    v, reruns = ab.a44b_verdicts(FakeRates(sel))
+    assert all(e["B-P1"] == "HOLDS" for e in v.values()) and reruns == []
+    sel[("E2", "quantum_vqc@pca_common")] = 1e-2
+    v, reruns = ab.a44b_verdicts(FakeRates(sel))
+    assert v["E2 quantum_vqc@pca_common"]["B-P1"] == "FAILS"
+    assert reruns == [{"setting": "E2", "arm": ab.VQC, "bn": "pca_common", "rate": 1e-2}]
+
+
+def test_c_p1_level(tmp_path):
+    for name, m in (("main", 3.9), ("E6", 3.2)):
+        json.dump({"summary": {"quantum_vqc (frozen PCA, scaled) n=5": {"mean_n_active": m, "runs": 160},
+                               "quantum_vqc (frozen PCA) n=5": {"mean_n_active": 0.0, "runs": 160}}},
+                  open(tmp_path / f"stage3_saturation_53_pca_scaled_{name}.json", "w"))
+    v = ab.a44c_verdicts(str(tmp_path))
+    assert v["main"]["C-P1"] == "HOLDS" and v["E6"]["C-P1"] == "FAILS" and v["E1"]["C-P1"] == "not computed"
+    assert abs(v["main"]["mean_n_active"] - 3.9) < 1e-12           # the unscaled entry is not mixed in
+
+
+# ------------------------------------------------------------------ Amendment 45
+@pytest.mark.parametrize("eq,size,key", [((0.03, 0.01, 0.05), (0.0, -0.01, 0.01), (True, False)),
+                                          ((0.0, -0.01, 0.01), (-0.03, -0.05, -0.01), (False, True)),
+                                          ((0.03, 0.01, 0.05), (-0.03, -0.05, -0.01), (True, True)),
+                                          ((0.0, -0.01, 0.01), (0.0, -0.01, 0.01), (False, False))])
+def test_a45_readings(eq, size, key):
+    rows = [row("a45_e6_vqc_equalisation", "delta", *eq), row("a45_e6_vqc_size", "delta", *size)]
+    assert ab.a45_evaluate("E6", rows)["E6 vqc"]["reading"] == ab.A45_READINGS[key]
+
+
+# ------------------------------------------------------------------ Amendment 46
+def test_a46_part1_needs_the_vqc_sign():
+    g = "a46p1_main_I"
+    yes = ab.a46p1_evaluate("main", [row(g, "D", -0.06, -0.08, -0.04), row(g, "delta_1", -0.12, -0.14, -0.10)])
+    assert yes["main"]["established"]
+    wrong_sign = ab.a46p1_evaluate("main", [row(g, "D", +0.06, 0.04, 0.08), row(g, "delta_1", -0.12, -0.14, -0.1)])
+    assert not wrong_sign["main"]["established"]
+    zero = ab.a46p1_evaluate("main", [row(g, "D", -0.01, -0.03, 0.01), row(g, "delta_1", -0.12, -0.14, -0.10)])
+    assert not zero["main"]["established"]
+
+
+def test_a46_h_p2_opposite_sign():
+    g = "a46p3_main_J"
+    p1 = {"main": {"established": True}}
+    holds = ab.a46p3_evaluate("main", [row(g, "D", +0.05, 0.03, 0.07), row(g, "delta_0", -0.12, -0.14, -0.1)], p1)
+    fails = ab.a46p3_evaluate("main", [row(g, "D", -0.05, -0.07, -0.03), row(g, "delta_0", -0.12, -0.14, -0.1)], p1)
+    assert holds["main"]["H-P2"] == "HOLDS" and fails["main"]["H-P2"] == "FAILS"
+    desc = ab.a46p3_evaluate("main", [row(g, "D", +0.05, 0.03, 0.07), row(g, "delta_0", -0.12, -0.14, -0.1)],
+                             {"main": {"established": False}})
+    assert desc["main"]["H-P2"].startswith("descriptive")
+
+
+@pytest.mark.parametrize("name", ab.SETTINGS)
+def test_h_p1_direction(name):
+    rng = np.random.default_rng(1)
+
+    def entries(ratio):
+        out = []
+        for d in ("bloodmnist", "breastmnist", "pathmnist", "pneumoniamnist"):
+            for s in range(40):
+                g0 = 1.0 + 0.01 * rng.standard_normal()
+                out += [{"tag": "unscaled", "arm": ab.MATCHED, "dataset": d, "regime": "5", "seed": s,
+                         "gain": g0, "status": "ok"},
+                        {"tag": "scaled", "arm": ab.MATCHED, "dataset": d, "regime": "5", "seed": s,
+                         "gain": g0 * ratio, "status": "ok"}]
+        return out
+    against = 0.5 if ab.SCALING_ENLARGES[name] else 2.0
+    assert br.summary_gain(name, entries(against), rng)["H-P1"] == "HOLDS"
+    assert br.summary_gain(name, entries(1 / against), rng)["H-P1"] == "FAILS"
+
+
+# ------------------------------------------------------------------ Amendment 47
+@pytest.mark.parametrize("r,verdict,word", [((0.0, -0.005, 0.006), "HOLDS", "reproduces"),
+                                            ((0.03, 0.015, 0.045), "FAILS", "does better than the circuit"),
+                                            ((-0.03, -0.045, -0.015), "FAILS", "circuit's parametrisation"),
+                                            ((0.005, -0.004, 0.02), "FAILS", "not resolved")])
+def test_p47_2(r, verdict, word):
+    e = ab.a47_evaluate("E1", [row("a47_e1_vs_nocnot", "delta", *r)])["E1"]
+    assert e["P47-2"] == verdict and word in e["reading"]
+
+
+def test_p47_1_threshold():
+    ok = [{"status": "ok", "closed_form_max_abs_diff": 3e-7}]
+    bad = [{"status": "ok", "closed_form_max_abs_diff": 3e-6}]
+    assert br.summary_closed_form(ok)["P47-1"] == "HOLDS"
+    assert br.summary_closed_form(bad)["P47-1"].startswith("FAILS")
+    with pytest.raises(SystemExit):
+        br.summary_closed_form([{"status": "no weights file"}])
+
+
+# ------------------------------------------------------------------ Amendment 48 and 49 A
+DS = ("bloodmnist", "breastmnist", "pathmnist", "pneumoniamnist")
+
+
+def fit_entries(blood_matched_gap, vqc_gap, bounded_gap, auc_gain, rng):
+    out = []
+    for d in DS:
+        for s in range(40):
+            for arm, gap in ((ab.MATCHED, blood_matched_gap if d == "bloodmnist" else 0.2),
+                             (ab.VQC, vqc_gap if d == "bloodmnist" else 0.2),
+                             (ab.SINE, vqc_gap if d == "bloodmnist" else 0.2),
+                             (ab.BOUNDED, bounded_gap if d == "bloodmnist" else 0.2)):
+                g = gap + 0.01 * rng.standard_normal()
+                auc = 0.7 + (auc_gain if (arm == ab.VQC and d == "bloodmnist") else 0.0) + 0.01 * rng.standard_normal()
+                out.append({"arm": arm, "dataset": d, "regime": "5", "seed": s, "status": "ok",
+                            "loss_gap": g, "test_auc": auc - (0.05 if (arm == ab.MATCHED and d == "bloodmnist") else 0),
+                            "train_auc": 1.0})
+    return out
+
+
+def test_p48_holds_and_fails():
+    rng = np.random.default_rng(2)
+    holds = {n: fit_entries(0.8, 0.3, 0.3, 0.05, rng) for n in ab.SETTINGS}
+    r = br.gap_stats(holds, rng)
+    assert r["P48-1"]["1a"] and r["P48-1"]["1b"] and "consistent with regularisation" in r["reading"]
+    assert r["P48-2"]["main"]["blood_lowest"]
+    assert "confidence" in r["A49A"]["E6"]["reading"]           # bounded ~ VQC, below matched
+    assert r["auc_gap_interpretable"]["main " + ab.MATCHED + " bloodmnist n=5"]["interpreted"] is False
+    fails = {n: fit_entries(0.2, 0.3, 0.8, 0.05, rng) for n in ab.SETTINGS}
+    r = br.gap_stats(fails, rng)
+    assert not r["P48-1"]["1a"] and "not explained by overfitting" in r["reading"]
+
+
+def test_a49a_second_reading():
+    rng = np.random.default_rng(3)
+    r = br.gap_stats({n: fit_entries(0.8, 0.3, 0.8, 0.05, rng) for n in ab.SETTINGS}, rng)
+    assert r["A49A"]["main"]["reading"] == "the smaller gap is not explained by bounded outputs alone"
+
+
+# ------------------------------------------------------------------ Amendment 49 B
+def test_halves_is_c2s_split():
+    c33 = importlib.import_module("checks_amendment33")
+    y = np.random.default_rng(4).integers(0, 3, 101)
+    A, B = ab.halves(y)
+    A2, B2 = c33.halves(y, 20261209)
+    assert np.array_equal(A, A2) and np.array_equal(B, B2)
+
+
+def test_rechosen_rule_never_lowers_balanced_accuracy_on_half_a():
+    rng = np.random.default_rng(5)
+    for C in (2, 4):
+        y = rng.integers(0, C, 200)
+        P = rng.dirichlet(np.ones(C), 200)
+        P[np.arange(200), y] += 0.3
+        P = P / P.sum(1, keepdims=True)
+        rule = ab.rechosen_rule(P, y, C)
+        base = ab.balanced_accuracy(y, np.argmax(P, 1), C)
+        assert ab.balanced_accuracy(y, ab.apply_rule(rule, P), C) >= base - 1e-12
+
+
+def test_threshold_tie_goes_to_closest_to_half():
+    y = np.array([0, 0, 1, 1])
+    P = np.array([[0.9, 0.1], [0.8, 0.2], [0.3, 0.7], [0.2, 0.8]])
+    kind, t = ab.rechosen_rule(P, y, 2)
+    assert kind == "threshold" and t == pytest.approx(0.7)
+
+
+# ------------------------------------------------------------------ registration of the batch namespaces
+def test_batch_namespaces_are_registered():
+    import config
+    rp = importlib.import_module("replay")
+    bu = importlib.import_module("build_unclipped_view")
+    runs = ["55_rate_n5", "56_pca_common", "58_pca_retuned", "60_vqc_gain", "62_sine_elem", "64_bounded"]
+    tune = ["57_pca_tune", "59_vqc_gain_tune", "61_sine_elem_tune", "63_bounded_tune"]
+    for ns in runs:
+        assert rp.SOURCES[ns] == rp.SCRIPT_01 and ns in rp.CROSS_DEVICE and ns in bu.SOURCES
+    for ns in tune:
+        assert rp.SOURCES[ns] == "09_lr_selection.py" and ns in rp.CROSS_DEVICE
+        assert ns in bu.SOURCES and ns in bu.NO_PREDICTIONS
+    assert "quantum_vqc_gain" in rp.QUANTUM
+    assert (config.A43_NS, config.A45_NS, config.A44_TUNE_NS, config.A44_RERUN_NS) == (
+        "55_rate_n5", "56_pca_common", "57_pca_tune", "58_pca_retuned")
+    assert ab.NS["a46"] == config.A46_NS and ab.NS["a47"] == config.A47_NS and ab.NS["a49"] == config.A49_NS
+
+
+def test_notebook_roles_and_gate():
+    nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
+    src = "".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
+    for role in ("T44Q", "T44C", "T46Q", "T47C", "T49C", "S44", "R43Q", "R45C", "R46Q", "R47C", "R49C",
+                 "Z43", "Z44C", "Z47A", "Z48", "Z49B"):
+        assert f'"{role}"' in src or role[:1] in ("T", "S", "R", "L", "U")
+    assert "test_batch43_49_models.py" in src and "test_batch43_49_analysis.py" in src
+    assert 'A43_PERN = [("main", VQC, 3e-2), ("E1", VQC, 3e-2), ("E2", VQC, 1e-2), ("E5", VQC, 3e-3),' in src

@@ -152,7 +152,7 @@ if _overlap:
 
 
 def tune_keys(dataset, n_per_class, seed, arm, lr, dim=4, head_rank=None, use_tanh=True,
-              backbone=None, imgsize=None):
+              backbone=None, imgsize=None, bottleneck=None):
     """The key of one tuning run; every optional part only when set."""
     keys = dict(dataset=dataset, regime=n_per_class, dim=dim, seed=seed,
                 arm=arm, lr=f"{lr:.0e}")
@@ -164,13 +164,15 @@ def tune_keys(dataset, n_per_class, seed, arm, lr, dim=4, head_rank=None, use_ta
         keys["bb"] = str(backbone)
     if imgsize is not None:
         keys["img"] = int(imgsize)
+    if bottleneck is not None and bottleneck != "learned":
+        keys["bn"] = str(bottleneck)   # Amendment 44 B; absent from every earlier key
     return keys
 
 
 def run_cell(dataset, n_per_class, seed, arm, lr, dim=4, force=False, head_rank=None,
-             use_tanh=True, backbone=None, imgsize=None):
+             use_tanh=True, backbone=None, imgsize=None, bottleneck=None):
     keys = tune_keys(dataset, n_per_class, seed, arm, lr, dim, head_rank, use_tanh,
-                     backbone, imgsize)
+                     backbone, imgsize, bottleneck)
     if not force and shards.exists(EXPERIMENT, **keys):
         return None
 
@@ -189,7 +191,15 @@ def run_cell(dataset, n_per_class, seed, arm, lr, dim=4, force=False, head_rank=
                       **({"use_tanh": False, "allow_unbounded_angles": True}
                          if not use_tanh else {}),
                       **({"feature_dim": config.FEATURE_DIMS[backbone]}
-                         if backbone is not None else {}))
+                         if backbone is not None else {}),
+                      **({"bottleneck_policy": bottleneck}
+                         if bottleneck not in (None, "learned") else {}))
+    if bottleneck not in (None, "learned"):
+        # Amendment 44 B: a frozen projection is fitted exactly as in 01 - on the
+        # unlabelled pool of the training split, never on the n-shot subset or on
+        # validation - so the tuned arm is the arm the confirmatory runs train.
+        model.fit_bottleneck(_exp1.get_pool_features(dataset, backbone=backbone, imgsize=imgsize)
+                             if s3 else _exp1.get_pool_features(dataset))
 
     # Passed as arguments, never by mutating config. The quantum group is empty
     # for classical arms, so setting both is harmless and keeps the grid
@@ -219,9 +229,37 @@ def run_cell(dataset, n_per_class, seed, arm, lr, dim=4, force=False, head_rank=
     return payload
 
 
-def choose_lr():
-    """One LR per arm: the grid point with the highest mean VALIDATION AUC."""
+def arm_label(k):
+    """
+    The unit that gets one rate: the arm, and (Amendment 44 B, 20 December 2026)
+    its frozen projection when the key has one, as "quantum_vqc@pca_scaled".
+    Keys without "bn" give the bare arm name, so every earlier namespace selects
+    and prints exactly as before.
+    """
+    return k["arm"] + (f"@{k['bn']}" if k.get("bn") else "")
+
+
+# Amendments 44 B-49 (20 December 2026): one tuning namespace holds several settings
+# (keys bb and img). The summary selects within one setting at a time; with no
+# filter set (every earlier namespace) every row is read, exactly as before.
+ROW_FILTER = {"bb": None, "img": None, "active": False}
+
+
+def _rows():
     rows = shards.load_all(EXPERIMENT)
+    if not ROW_FILTER["active"]:
+        return rows
+
+    def ok(k, key):
+        want = ROW_FILTER[key]
+        return (key not in k) if want == "none" else (str(k.get(key)) == str(want))
+    return [r for r in rows if ok(r["keys"], "bb") and ok(r["keys"], "img")]
+
+
+def choose_lr():
+    """One LR per arm (per arm and projection, Amendment 44 B): the grid point
+    with the highest mean VALIDATION AUC."""
+    rows = _rows()
     if not rows:
         return {}, {}
 
@@ -230,7 +268,7 @@ def choose_lr():
         k = r["keys"]
         v = r.get("val_auc")
         if v is not None:
-            by_arm_lr.setdefault(k["arm"], {}).setdefault(k["lr"], []).append(v)
+            by_arm_lr.setdefault(arm_label(k), {}).setdefault(k["lr"], []).append(v)
 
     chosen, table = {}, {}
     for arm, lrs in by_arm_lr.items():
@@ -273,7 +311,7 @@ def write_selection(chosen, table, path=None):
 
 
 def summarise(write=True, path=None):
-    rows = shards.load_all(EXPERIMENT)
+    rows = _rows()
     if not rows:
         print("No shards found.")
         return
@@ -311,7 +349,7 @@ def summarise(write=True, path=None):
     for r in rows:
         k = r["keys"]
         if r.get("val_auc") is not None:
-            per.setdefault((k["arm"], str(k["regime"])), {}) \
+            per.setdefault((arm_label(k), str(k["regime"])), {}) \
                .setdefault(k["lr"], []).append(r["val_auc"])
     for arm in _arms_in(table):
         line, bests = [], []
@@ -333,7 +371,7 @@ def summarise(write=True, path=None):
             continue
         tag = f"{chosen[arm]:.0e}"
         g = [r["mean_grad_norm"] for r in rows
-             if r["keys"]["arm"] == arm and r["keys"]["lr"] == tag
+             if arm_label(r["keys"]) == arm and r["keys"]["lr"] == tag
              and r.get("mean_grad_norm") is not None]
         if g:
             print(f"  {arm:26s} {np.mean(g):8.3f}")
@@ -395,9 +433,20 @@ def main():
                    help="stage 3: feature-bank backbone; key bb")
     p.add_argument("--imgsize", type=int, default=None, choices=list(config.IMAGE_SIZES),
                    help="stage 3: 224 = native MedMNIST+ images; key img")
+    p.add_argument("--only-bb", default=None,
+                   help="summary only: rows of this backbone (key bb; 'none' = key absent)")
+    p.add_argument("--only-img", default=None,
+                   help="summary only: rows of this image size (key img; 'none' = key absent)")
+    p.add_argument("--tag", default=None,
+                   help="summary only: written as lr_selection_<experiment>_<tag>.json")
+    p.add_argument("--bottleneck", default=None,
+                   choices=["learned", "pca", "pca_scaled", "pca_common"],
+                   help="Amendment 44 B: tune a frozen-PCA arm; key bn (only when not learned)")
     args = p.parse_args()
     if (args.backbone or args.imgsize) and not other_namespace_ok(args.experiment):
         p.error("--backbone/--imgsize write only to a stage-3 namespace")
+    if args.bottleneck not in (None, "learned") and not other_namespace_ok(args.experiment):
+        p.error("--bottleneck writes only to another namespace (Amendment 44 B: 57_pca_tune)")
     if args.no_tanh and not other_namespace_ok(args.experiment):
         p.error("--no-tanh writes only to another namespace (e.g. 35_lr_nosquash)")
 
@@ -406,7 +455,16 @@ def main():
     if other_namespace:
         args.no_write = True           # the reported selection is never overwritten
 
+    if args.only_bb or args.only_img:
+        if not args.summary_only or not args.tag or not (args.only_bb and args.only_img):
+            p.error("--only-bb and --only-img go together, with --summary-only and --tag")
+        ROW_FILTER.update(bb=args.only_bb, img=args.only_img, active=True)
+
     if args.summary_only:
+        if other_namespace and args.tag:
+            summarise(write=True, path=os.path.join(
+                config.ARTIFACT_ROOT, f"lr_selection_{EXPERIMENT}_{args.tag}.json"))
+            return
         if other_namespace:
             # Amendment 33: the same selection rule, written to this
             # namespace's own file. Amendments 29-32 have their own analysis
@@ -438,7 +496,8 @@ def main():
                         out = run_cell(ds, n, seed, arm, lr, dim=args.dim,
                                        force=args.force, head_rank=args.head_rank,
                                        use_tanh=not args.no_tanh,
-                                       backbone=args.backbone, imgsize=args.imgsize)
+                                       backbone=args.backbone, imgsize=args.imgsize,
+                                       bottleneck=args.bottleneck)
                         if out is None:
                             continue
                         eta = (time.time() - t0) / done * (total - done) / 3600
