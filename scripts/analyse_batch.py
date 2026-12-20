@@ -29,6 +29,13 @@ main, learned projection: the CPU runs of the study's main contrasts on the 10 O
 main, frozen PCA: 53_pca_scaled (the gate bank; keys bb=resnet18_l3, img=28), rate 1e-2 for both arms.
 E-settings: the setting's own namespace at its tuned rates (analyse_stage3), frozen PCA at the rate of its
     learned arm (Amendment 16(a)).
+CLINICAL METRICS (--clinical; record of 20 December 2026, descriptive)
+---------------------------------------------------------------------
+Beside every AUC contrast of a family: sensitivity, specificity, balanced accuracy, macro F1, ECE and Brier,
+with clinical_metrics.py's own definitions and nested bootstrap (B = 2000, percentile intervals, no p-value,
+no BH, no prediction), as stage 3 reported them beside its contrasts (Amendment 38). The same cells as the
+AUC rows; a four-side group gives its two inner contrasts. Recorded runs only, as in Amendment 38.
+
 New arms: their batch namespaces at the rate selected for the setting (09_lr_selection.py --summary-only
     --only-bb --only-img --tag <setting>, written to selections/lr_selection_<namespace>_<setting>.json).
 """
@@ -757,6 +764,46 @@ def a49b(ctx, name, rates, B):
     return out
 
 
+# ================================================================== clinical metrics (descriptive)
+def clinical_family(ctx, groups, B, workers, cache_dir):
+    """clinical_metrics.py's metrics and bootstrap on the cells of every contrast of the family."""
+    cm = importlib.import_module("clinical_metrics")
+    pos = cm.positives()
+    cm.POS.update(pos)
+    os.makedirs(cache_dir, exist_ok=True)
+    rows = []
+    for name, (label, stat, sides, regimes) in groups.items():
+        pairs = {"": ("a", "b")} if stat == "diff" else {"[1]": ("a1", "b1"), "[0]": ("a0", "b0")}
+        for suf, (ta, tb) in pairs.items():
+            g = name + suf
+            cells = load_cells(ctx, {"a": sides[ta], "b": sides[tb]}, regimes, g)
+            seeds = [cm.cell_seed("batch|" + g, c) for c in cells]
+            paths = [os.path.join(cache_dir, f"clin_{cell_hash(c, 'clinical', B, sd)}.npz")
+                     for c, sd in zip(cells, seeds)]
+            todo = [i for i, p in enumerate(paths) if not os.path.exists(p)]
+            t0 = time.time()
+            jobs = [(cells[i], B, seeds[i], pos) for i in todo]
+            if jobs:
+                if workers > 1:
+                    with ProcessPoolExecutor(min(workers, len(jobs))) as ex:
+                        res = list(ex.map(cm._job, jobs))
+                else:
+                    res = [cm._job(j) for j in jobs]
+                for i, (o, r) in zip(todo, res):
+                    np.savez(paths[i], obs=o, reps=r)
+            obs, reps = [], []
+            for p in paths:
+                z = np.load(p)
+                obs.append(z["obs"])
+                reps.append(z["reps"])
+            print(f"  {g:34s} clinical: computed {len(todo)} of {len(cells)} cells in {time.time() - t0:.0f}s",
+                  flush=True)
+            lab = label + ({"[1]": " - first inner contrast", "[0]": " - second inner contrast"}.get(suf, "")
+                           + f" ({ta} - {tb})")
+            rows += cm.summarise(ft, g, (cells, obs, reps, lab), B)
+    return rows
+
+
 # ================================================================== main
 FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a45": a45_groups, "a46p1": a46p1_groups,
             "a46p3": a46p3_groups, "a47": a47_groups, "a49a": a49a_groups}
@@ -774,7 +821,11 @@ def main():
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--B", type=int, default=ft.B_DEFAULT)
     ap.add_argument("--unclipped", action="store_true")
+    ap.add_argument("--clinical", action="store_true",
+                    help="the clinical metrics of the family's contrasts (descriptive; recorded runs)")
     args = ap.parse_args()
+    if args.clinical and (args.unclipped or args.family not in FAMILIES):
+        raise SystemExit("--clinical: recorded runs, and a family of AUC contrasts")
     ctx = ft.Ctx()
     root = ctx.config.ARTIFACT_ROOT
     rates = Rates(args.selection_dir, root)
@@ -808,6 +859,14 @@ def main():
             raise SystemExit("a49a: main or an E-setting")
         args.cache_dir = args.cache_dir or os.path.join(root, "batch_stats_cache")
         groups = FAMILIES[args.family](args.setting, rates, args.unclipped)
+        if args.clinical:
+            rows = clinical_family(ctx, groups, args.B, args.workers, args.cache_dir + "_clinical")
+            result.update(rows=rows, clinical=True)
+            out = os.path.join(root, f"batch_clinical_{args.family}_{args.setting}.json")
+            with open(out, "w") as f:
+                json.dump(result, f, indent=1, default=lambda o: o.item() if isinstance(o, np.generic) else str(o))
+            print(f"\nWritten: {out}")
+            return
         rows = run_family_groups(ctx, groups, args)
         result["rows"] = rows
         ev = {}

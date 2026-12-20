@@ -277,3 +277,75 @@ def test_notebook_roles_and_gate():
         assert f'"{role}"' in src or role[:1] in ("T", "S", "R", "L", "U")
     assert "test_batch43_49_models.py" in src and "test_batch43_49_analysis.py" in src
     assert 'A43_PERN = [("main", VQC, 3e-2), ("E1", VQC, 3e-2), ("E2", VQC, 1e-2), ("E5", VQC, 3e-3),' in src
+
+
+# ------------------------------------------------------------------ record of 20 December 2026: the four additions
+def test_saturation_file_names_keep_settings_apart():
+    sat = importlib.import_module("stage3_saturation")
+    for ns in ("53_pca_scaled", "55_rate_n5", "56_pca_common", "58_pca_retuned", "60_vqc_gain", "62_sine_elem",
+               "64_bounded"):
+        assert sat.file_key({"runs": ns, "name": "E6"}) == f"{ns}_E6"
+    assert sat.file_key({"runs": "46_e1", "name": "E1"}) == "46_e1"          # stage 3, unchanged
+    assert sat.file_key({"runs": "31_entangling_range", "name": "main_orig"}) == "31_entangling_range"
+
+
+def test_saturation_gain_is_read_after_the_squash():
+    """The latent the saturation measures is the squash's output; the gain head's gains are reported beside."""
+    import torch
+    from models.registry import build_arm
+    sat = importlib.import_module("stage3_saturation")
+    m = build_arm("quantum_vqc_gain", d=4, num_classes=2, seed=1, build_backbone=False, feature_dim=512)
+    with torch.no_grad():
+        m.head.input_gain.copy_(torch.tensor([2.0, -0.5, 1.0, 3.0]))
+    assert sat.head_gain(m) == [2.0, -0.5, 1.0, 3.0]
+    assert sat.head_gain(build_arm("quantum_vqc", d=4, num_classes=2, seed=1, build_backbone=False,
+                                   feature_dim=512)) is None
+    h = torch.randn(7, 512)
+    _, z = m.forward_from_features(h, return_latent=True)
+    assert float(z.detach().abs().max()) <= float(m.angle_scale) + 1e-6           # bounded: before the gain
+
+
+def test_clinical_family_on_known_cells(monkeypatch, tmp_path):
+    """Descriptive clinical rows on the same cells as the AUC rows; a four-side group gives its two inner
+    contrasts; the cache returns the same numbers."""
+    rng = np.random.default_rng(3)
+    seeds = list(range(40))
+
+    def cell(ds, n, C, N, bonus):
+        y = np.arange(N) % C
+        arms = {}
+        for t, b in bonus.items():
+            P = rng.dirichlet(np.ones(C), (40, N))
+            P[:, np.arange(N), y] += b
+            arms[t] = P / P.sum(-1, keepdims=True)
+        return ab.ft._cell(ds, n, seeds, y, arms)
+
+    def fake_load(ctx, sides, regimes, label):
+        rng.bit_generator.state = np.random.default_rng(3).bit_generator.state      # the same cells each call
+        return [cell(ds, n, C, N, {t: (0.5 if t == "a" else 0.0) for t in sides})
+                for n in regimes for ds, C, N in (("bloodmnist", 8, 64), ("breastmnist", 2, 40),
+                                                 ("pathmnist", 9, 72), ("pneumoniamnist", 2, 40))]
+    monkeypatch.setattr(ab, "load_cells", fake_load)
+    groups = {"g": ("a - b", "diff", {"a": None, "b": None}, (5,)),
+              "h": ("dd", "dd", {"a1": None, "b1": None, "a0": None, "b0": None}, (5,))}
+    rows = ab.clinical_family(None, groups, 60, 1, str(tmp_path))
+    ba = [r for r in rows if r["analysis"] == "g" and r["metric"] == "balanced_accuracy"][0]
+    assert ba["estimate"] > 0.1 and ba["ci_lo"] > 0
+    assert {r["analysis"] for r in rows} == {"g", "h[1]", "h[0]"}
+    assert all("p" not in r for r in rows)                               # descriptive: no p-values
+    again = ab.clinical_family(None, groups, 60, 1, str(tmp_path))
+    assert [r["estimate"] for r in again] == [r["estimate"] for r in rows]
+
+
+def test_notebook_has_the_four_additions():
+    nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
+    cells = ["".join(c["source"]) for c in nb["cells"]]
+    g = {}
+    exec(cells[1].split("\ndef ")[0].split("import os, subprocess")[0], g)
+    assert {"V44", "V46", "V47", "V49", "Y43", "Y44", "Y45", "Y46", "Y47", "Y49"} <= set(g["ROLES"])
+    assert not any(r.startswith("S") for r in g["ANY_CPU"])            # an edge extension trains
+    c8 = cells[8]
+    assert 'NEXT = {"lo": {3e-4: 1e-4, 1e-4: 3e-5}, "hi": {1e-1: 3e-1, 3e-1: 1.0}}' in c8   # stage 3's rule
+    assert "assert rec == {EXPECTED_SHA}" in c8                          # one commit per tuning namespace
+    assert "--experiment X_{ns} --summary-only" in c8                    # the selection without clipping
+    assert c8.count("--clinical") == 2 and "--setting main_orig --ns {ns} --cache-dir {CACHE10}" in c8

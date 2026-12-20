@@ -84,12 +84,30 @@ def label_of(k):
     return f"{k['arm']}{bn} n={k['regime']}"
 
 
+def multi_setting(ns):
+    """Namespaces that hold runs of several settings: 53 and every run namespace of Amendments 43-49."""
+    return ns in (config.A39_NS, config.A43_NS, config.A45_NS, config.A44_RERUN_NS, config.A46_NS, config.A47_NS,
+                  config.A49_NS)
+
+
 def file_key(S):
-    """The file name part: the namespace, plus the setting when one namespace holds several (53)."""
-    return S["runs"] if S["runs"] != config.A39_NS else f"{S['runs']}_{S['name']}"
+    """The file name part: the namespace, plus the setting when one namespace holds several."""
+    return f"{S['runs']}_{S['name']}" if multi_setting(S["runs"]) else S["runs"]
 
 
 FEATURES_ORIG = "10 October cache"
+
+
+def head_gain(model):
+    """quantum_vqc_gain (Amendment 46): the learned input gain of each circuit input, else None.
+
+    Why saturation is still measured on (pi/2) tanh(z) for this arm (record of 20 December 2026). The
+    squash is where an input can be pinned at its end; the gain acts after the squash and cannot un-pin it.
+    Measured there, the arm is comparable with every other arm under one definition. The circuit's own
+    angles (gain x angle) can pass pi/2, where a rotation wraps round rather than sticking, so "near the
+    boundary" has no meaning for them; the gains are reported beside instead."""
+    g = getattr(getattr(model, "head", None), "input_gain", None)
+    return None if g is None else [float(x) for x in g.detach().double().cpu()]
 
 
 def cache_split(cache_dir, dataset, regime, seed, split, dev):
@@ -191,6 +209,9 @@ def run(S, out_dir, part):
         e.update(integrity_max_abs_prob_diff=diff, angle_scale=float(model.angle_scale),
                  status="ok" if diff <= TOL else f"integrity check failed ({diff:.2e} > {TOL:.0e})",
                  **saturation(z.cpu().numpy(), float(model.angle_scale)))
+        g = head_gain(model)
+        if g is not None:
+            e["input_gain"] = g
         done[name] = e
         if j % 25 == 0 or j == len(mine):
             _save(done, path)
@@ -235,6 +256,13 @@ def summary(S, out_dir):
         s = summ[label]
         print(f"  {label:44s} mean n_active {s['mean_n_active']:.2f}  all four active {s['share_all_four_active']:.2f}"
               f"  ({s['runs']} runs)")
+        gains = [x["input_gain"] for x in es if "input_gain" in x]
+        if gains:                               # quantum_vqc_gain: the learned gains, beside (descriptive)
+            G = np.abs(np.asarray(gains, dtype=np.float64))
+            s["mean_abs_input_gain"] = [float(v) for v in G.mean(axis=0)]
+            s["median_abs_input_gain"] = float(np.median(G))
+            print(f"  {'':44s} input gain |g|: mean per input {np.round(G.mean(axis=0), 3).tolist()}, "
+                  f"median {np.median(G):.3f}")
     worst = max((e.get("integrity_max_abs_prob_diff") or 0.0) for e in done.values()) if done else None
     out = out_file(out_dir, ns)
     with open(out + ".tmp", "w") as f:
