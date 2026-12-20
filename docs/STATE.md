@@ -14,9 +14,17 @@
   57_pca_tune and 58_pca_retuned (A44 B), 59_vqc_gain_tune and 60_vqc_gain
   (A46), 61_sine_elem_tune and 62_sine_elem (A47), 63_bounded_tune and
   64_bounded (A49 A).
-- **Next:** the code for the batch, then the notebook roles. Short analysis-only
-  jobs first (44 A, 44 C, 46 parts 1–2, 47 part 1, 48, 49 B), then the long runs.
-  After the plan commit, role A40e is rerun so the prediction ledger includes the
+- **Commits:** plan `66c3e5b`; code `8d3c7af`; the four stage-3 checks (record of
+  20 December 11:43: edge rule, selection without clipping, saturation, clinical
+  metrics) in the next commit.
+- **Notebook:** `scripts/b43_colab.ipynb`, roles T, S, R, L, U, V, Y, Z (the order
+  is in its first cell). A tuning namespace is recorded by one commit: `57_pca_tune`
+  by `8d3c7af`, so its role S44 runs with `EXPECTED_SHA` = `8d3c7af`.
+- **Compute:** from 20 December, Colab allows only **2 sessions** at once. The
+  batch is about 215 session-hours (basis: about 300 circuit and 1,900 classical
+  runs per session-hour, measured on LQ E2 and stage 1, PathMNIST included), so
+  about 4.5 days non-stop and 6–7 days in practice; about 55 compute units.
+- **After the runs:** role A40e is rerun so the prediction ledger includes the
   new predictions.
 
 ## Now: Amendment 33 (exploratory), stage 1

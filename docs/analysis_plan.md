@@ -4238,3 +4238,16 @@ Written after the design review; before any result of Amendments 43–48.
 **Not tested: why the sine head fails in E2.** A causal test would change more than one thing at once, and saved weights show only an association. It stays a stated limit.
 
 **Approved** by the PI on 18 December 2026 (22:59 IST), before any code.
+
+---
+
+## Record of 20 December 2026 (11:43 IST): four stage-3 checks carried into the batch
+
+Written after the code of Amendments 43–49 was committed (`8d3c7af`) and the first tuning sessions started; **before any result of this batch exists.** A role-by-role comparison of the batch notebook with stage 3's found four checks that stage 3 ran and the batch did not. Each is added as stage 3 ran it; none changes a prediction, a reading or a test.
+
+1. **The edge rule** (Amendment 33's, as stage 3's role TS ran it). If a batch selection (Amendments 44 B, 46, 47, 49 A) lies on the edge of the rates tried for that arm, projection and setting, the grid is extended by one point in that direction (3e-4 → 1e-4 → 3e-5; 1e-1 → 3e-1 → 1), with the same tuning seeds, datasets and n, and the selection is made again; at most three extensions, then the role stops. The extension runs belong to the tuning namespace and are re-executed with it. The selection role therefore runs at the commit that recorded the tuning.
+2. **The selection without clipping** (stage 3's role X). Each batch selection is made again on the tuning runs' unclipped view (`X_`). Any change is reported beside the result.
+3. **Saturation of the new runs** (Amendment 37's definitions, `stage3_saturation.py`; descriptive). n = 5 and 100, every run namespace of the batch, every setting (main runs that trained on the 10 October cache are read from it). For `quantum_vqc_gain`, saturation is measured on (π/2)·tanh(z), the squash's output, as for every other arm. The gain acts after the squash and cannot un-pin an input, and one definition keeps the arms comparable. The circuit's own angles (gain × angle) can pass π/2, where a rotation wraps round rather than sticking, so "near the boundary" has no meaning for them. The learned gains |g_i| are reported beside.
+4. **Clinical metrics** (Amendment 38's definitions and bootstrap, `clinical_metrics.py`; descriptive). Sensitivity, specificity, balanced accuracy, macro F1, ECE and Brier, beside every AUC contrast of Amendments 43, 44 A, 45, 46 and 47 and 49 A, on the same cells, for recorded runs only. A four-side contrast gives its two inner contrasts. There are no p-values, no BH and no predictions.
+
+**Approved** by the PI on 20 December 2026 (11:43 IST): item 1 explicitly. For items 3 and 4 he asked for "the best research call"; the choices above are that call, made before any result. Item 2 repeats stage 3's check.
