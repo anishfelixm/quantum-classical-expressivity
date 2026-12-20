@@ -1,6 +1,23 @@
 # Project State
 
-**Updated:** 16 December 2026. This is the handoff document.
+**Updated:** 20 December 2026. This is the handoff document.
+
+## Now (20 December 2026): the batch of Amendments 43–49
+
+- **All runs before this batch are done:** stage 3 (E6, E1, E2, E5), Amendment 39
+  (PX, all five settings), Amendments 40 b–d, 41, 42. Results are in the project
+  docs `RESULTS_*_2026-12-1[5-8]`; all exploratory.
+- **Plan text** of Amendments 43–49, the record of 18 December (Amendment 41's
+  direction) and the design-review record (F1, F3–F6) are appended to
+  `docs/analysis_plan.md` and committed **alone, before any code**.
+- **Namespaces of this batch:** 55_rate_n5 (A43), 56_pca_common (A45),
+  57_pca_tune and 58_pca_retuned (A44 B), 59_vqc_gain_tune and 60_vqc_gain
+  (A46), 61_sine_elem_tune and 62_sine_elem (A47), 63_bounded_tune and
+  64_bounded (A49 A).
+- **Next:** the code for the batch, then the notebook roles. Short analysis-only
+  jobs first (44 A, 44 C, 46 parts 1–2, 47 part 1, 48, 49 B), then the long runs.
+  After the plan commit, role A40e is rerun so the prediction ledger includes the
+  new predictions.
 
 ## Now: Amendment 33 (exploratory), stage 1
 

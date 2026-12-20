@@ -4044,3 +4044,197 @@ The labels were identical in every case.
 - One nested-bootstrap draw (13_family_table's: images and seed positions resampled within the cell) serves all four arms; the statistic returns Δ_bank, Δ_cache and D. Pooled with equal weight per dataset. Per-cell random seed `13_family_table.cell_seed("a42_feature_source", cell)`; the analysis without clipping uses the same seeds (views `X_54`, `X_31`, `X_32`).
 - Descriptive: each dataset's D with its interval; per arm and dataset, the per-run AUC difference bank − cache (mean, SD, largest absolute value).
 - Δ_cache's point estimate must agree with Amendment 40's +0.0155; its interval comes from other draws.
+
+---
+
+## Record of 18 December 2026: Amendment 41, the direction of its links
+
+Amendment 41's reading (section 3) is triggered by "a negative link within the VQC, or a link in B".
+
+**What the code did** (`scripts/analyse_amendment41.py`, 15 December):
+- it took "a negative link within the VQC" to mean that A's interval for ρ(n_active, test AUC) lies below 0;
+- it took "a link in B" to mean that B's interval excludes 0, in either direction.
+
+**The problem:** the story the amendment checks is that the CNOTs push inputs to the ends of the squash and the stuck inputs lower the AUC. That story predicts ρ(n_active, AUC) **> 0** within the VQC, and a **positive** B. So the A trigger was written in the direction opposite to the story, and the B trigger states no direction. This was found when the results were read on 18 December.
+
+**Results:** A for the VQC at n = 5 is −0.246 [−0.309, −0.181]; B is −0.294 [−0.427, −0.151]. Both run opposite to the story.
+
+**Fixed by this record:**
+- The analysis and the printed reading are not changed. The literal rule is met, and "saturation is associated with the no-CNOT result (exploratory; not shown to be its cause)" is reported as fixed.
+- Wherever that sentence appears, this appears beside it, with the same prominence: "Both links run opposite to the story that stuck inputs lower the VQC's AUC: within the VQC at n = 5, runs with more active inputs score lower (ρ = −0.25 [−0.31, −0.18]); across cells, a larger gain in active inputs goes with a smaller no-CNOT gain (ρ = −0.29 [−0.43, −0.15]). The data do not support saturation as the reason the no-CNOT circuit scores higher."
+- The per-dataset and per-setting breakdown of B (descriptive, from the 40 printed cells, no intervals) is reported beside it: the negative sign holds within each dataset; only the main setting is positive (+0.73, 8 cells).
+
+**Approved** by the PI on 18 December 2026 (08:31 IST).
+
+---
+
+## Amendment 43 — written 16 December 2026: per-n learning rates at n = 5, on the confirmatory seeds (exploratory sensitivity analysis)
+
+**Why.** Amendment 40 part D showed, on validation, that giving each arm its own best rate at n = 5 moves VQC − matched by 0.004 to 0.035, as large as the n = 5 gains reported on test. Five tuning seeds on validation cannot say what happens on test; this amendment measures it on the 40 confirmatory seeds.
+
+**The rule (fixed from tuning data only).** Each arm's rate at n = 5 is its best validation rate at n = 5, as part D computed and stored it (`amendment40_D.json`). Where that equals the pooled rate, the existing runs are reused. Changed, so run again:
+
+| Setting | Arm | Pooled rate | Best n = 5 rate |
+|---|---|---|---|
+| main | VQC | 1e-2 | 3e-2 |
+| E1 | VQC | 1e-2 | 3e-2 |
+| E2 | VQC | 3e-3 | 1e-2 |
+| E5 | VQC | 1e-3 | 3e-3 |
+| E5 | matched | 1e-3 | 3e-3 |
+| E6 | matched | 1e-3 | 3e-3 |
+
+**Runs.** Namespace `55_rate_n5`; n = 5; the 40 confirmatory seeds; four datasets; d = 4; 960 runs (640 circuit, 320 classical). Arguments as in the runs replaced, rate only changed. Main setting: the VQC trains on the 10 October cache, as the matched and sine runs it is compared with. E-settings: their banks. Every run re-executed (IDENTICAL); clipped runs re-run without clipping; same device and threads.
+
+**Compared.** Per setting at n = 5: VQC − matched, sine − matched, VQC − sine under per-n rates (Δ_pern), beside Δ_pooled, and R = Δ_pern − Δ_pooled. Paired by seed; nested bootstrap, B = 2000; recorded and without clipping.
+
+**Predictions.** RT-P1: for VQC − matched, R has part D's validation sign — main +, E6 −, E1 +, E2 +, E5 + (5 verdicts). RT-P2 (descriptive): sine − matched E6 −, E5 −; VQC − sine main +, E1 +, E2 +, E5 +.
+
+**Reading.** The one-rate rule stays primary. Per setting and contrast: Δ_pern with Δ_pooled's sign and its interval on the same side of 0 (or both containing 0) → "the n = 5 result is robust to the rate rule in this setting"; otherwise → "the n = 5 result in this setting depends on the rate rule", reported beside the main result with the same prominence.
+
+**Not in scope.** No-CNOT and Fourier heads (part D did not cover them); n > 5.
+
+**Approved** by the PI on 16 December 2026 (15:04 IST), before any run for it.
+
+---
+
+## Amendment 44 — written 17 December 2026: closing the open reasons behind the E2 and Amendment 39 results (exploratory)
+
+Written before PX's E1, E2 and E5 results were seen.
+
+**Part A: does the no-CNOT circuit beat the classical heads?** (saved runs; descriptive.) No-CNOT − matched and no-CNOT − sine at every n, in main, E6, E1, E2 and E5. Main: no-CNOT and sine from `43_new_arms`, matched from `32_squash` (all 10 October cache, CPU, the same seeds); each E-setting within its own namespace. Same engine (B = 2000, BH within each contrast); recorded and without clipping. No prediction.
+
+**Part B: were the frozen-PCA arms' rates right?** Amendment 39 fixed them at rates tuned for the learned projection, so rate and scale are mixed in its contrasts. The tuning protocol of Amendment 16(a), unchanged: seeds 90001–90005; grid 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1; n = 5, 20, 100; four datasets; validation AUC; one rate per arm pooled over n. Arms: VQC and matched with `pca`, `pca_scaled` and (Amendment 45's addition) `pca_common`, in every setting: 10,800 runs (5,400 circuit), namespace `57_pca_tune`. Every run re-executed (IDENTICAL).
+- **B-P1** (per arm, projection and setting): the selected rate equals the rate used.
+- **Reading:** where B-P1 holds, the rate is excluded as a reason for that arm's result. Where it fails, that arm is re-run on the 40 confirmatory seeds at every n at the selected rate (namespace `58_pca_retuned`), and Amendment 39's (or 45's) contrasts are reported again beside the original, as a sensitivity analysis. Amendment 39's results and wording do not change.
+
+**Part C: are the scaled PCA inputs usable?** (role PS; the gap of 16 December: Amendment 39 promises the saturation of the scaled projection but no role computed it.) `stage3_saturation.py --ns 53_pca_scaled` for every setting, from C_53's weights, with the integrity check.
+- **C-P1** (each setting): mean n_active of the scaled projection ≥ 3.5 of 4. Basis: spread 1; for Gaussian inputs about 7% of images lie beyond |z| > 1.83.
+- **Reading:** if C-P1 holds, Amendment 39 tests what it meant to; if it fails in a setting, that setting's scaled result is reported as "inputs still stuck at the ends", and no scale conclusion is drawn there.
+
+**Stated as a limit.** Why the sine head fails in E2: no clean, provable test exists (see Amendment 49).
+
+**Approved** by the PI on 17 December 2026 (11:59 IST).
+
+---
+
+## Amendment 45 — written 17 December 2026: overall size vs equalisation in the scaled PCA control (exploratory)
+
+Written after Amendment 39's results for main, E6, E1 and E2 and E5's first group; before E5's scaling contrasts and any result of Amendments 43 or 44.
+
+**Why.** `pca_scaled` divides each coordinate by its own spread, so against `pca` it changes two things: the inputs' overall size, and their relative size (the weak 3rd and 4th coordinates are enlarged far more than the 1st). This is a confound in Amendment 39's control, which should have been seen when it was written.
+
+**The control `pca_common`.** The same frozen directions and pool; all four coordinates divided by one number, the root-mean-square of their four spreads on the pool. Relative sizes as in `pca`; total input variance 4, as in `pca_scaled`. Against `pca_scaled` only the equalisation differs; against `pca` only the overall size. Fixed, not tuned.
+
+**Runs.** Namespace `56_pca_common`; VQC and matched; main, E6, E1, E2, E5; 40 confirmatory seeds; n = 5–100; four datasets; d = 4; Colab CPU; 8,000 runs. Rates: Amendment 39's, so `pca_common` and `pca_scaled` are compared at the same rate (Amendment 44 B decides whether the rate needs revisiting). Features: as `53_pca_scaled` in each setting (main: the gate bank). Re-execution and unclipped re-runs; saturation reported.
+
+**Analysis** (B = 2000; BH within each contrast). Per setting and arm: equalisation `pca_scaled` − `pca_common`; overall size `pca_common` − `pca` (main: `pca` from `53_pca_scaled`; E-settings: their own namespaces). Also VQC − matched under `pca_common`. No numeric prediction. Readings at n = 5, per setting and arm:
+
+| Equalisation interval | Overall-size interval | Reading |
+|---|---|---|
+| excludes 0 | contains 0 | "the scaling effect comes from equalising the coordinates, not from their overall size" |
+| contains 0 | excludes 0 | "the scaling effect comes from the overall size of the inputs" |
+| excludes 0 | excludes 0 | "both the overall size and the equalisation matter" |
+| contains 0 | contains 0 | "neither part alone is resolved at this sample size" |
+
+**Addition** (approved 17 December, 17:44 IST): `pca_common` joins Amendment 44 B's rate tuning, with the same protocol and B-P1; where its selected rate differs, it is re-run at that rate and reported beside.
+
+**Approved** by the PI on 17 December 2026 (17:42 IST).
+
+---
+
+## Amendment 46 — written 17 December 2026: why does the VQC respond more to input scale than the matched head? (exploratory)
+
+Written after Amendment 39's point estimates for main, E6, E1 and E2; before any interval for the difference between the arms' scaling effects, E5's scaling contrasts, and any result of Amendments 43–45.
+
+**Observation, not yet a finding.** At n = 5 the scaling effect (scaled − unscaled PCA) was larger for the VQC than for matched in all four settings then complete (main −0.121 vs −0.059; E6 +0.038 vs +0.013; E1 −0.091 vs −0.042; E2 +0.040 vs +0.030). No interval exists for the difference.
+
+**Structural difference** (`heads.py`, `quantum_vqc.py`): the matched head's first layer multiplies its inputs by trainable weights; the VQC's inputs become rotation angles directly, with no trainable parameter multiplying them. **Hypothesis H:** the VQC responds more to input scale because it has no trainable input gain.
+
+**Part 1** (saved runs). Per setting and n: I = (VQC scaled − VQC unscaled) − (matched scaled − matched unscaled), paired by seed, dataset and n; the difference-of-differences statistic of Amendment 42; B = 2000; BH; recorded and unclipped. Reading at n = 5: I's interval excludes 0 with the sign of the VQC's own scaling effect → "the VQC responds more to input scale than the matched head"; otherwise → "no difference in scale response is established". The 1.3–3× wording is used nowhere until this is read.
+
+**Part 2** (saved weights). For each matched run, the input gain = mean column norm of `fc.weight`. **H-P1** (per setting, n = 5): the paired mean of log(gain_scaled / gain_unscaled) over 160 runs is below 0 where scaling enlarged the inputs (main, E1) and above 0 where it shrank them (E6, E2, E5); seed-cluster bootstrap interval. Holds → the matched head was seen to compensate (supports H); fails → H not supported by this check in that setting.
+
+**Part 3** (new runs; all five settings, decided before Part 1). Arm `quantum_vqc_gain`: the VQC with four trainable input gains g_i (angle g_i·x_i), starting at 1, so at initialisation it is exactly the VQC. 28 parameters; never compared with the matched head on AUC; used only for its own scaling effect. `pca` and `pca_scaled`; 40 seeds; n = 5–100; four datasets: 8,000 circuit runs (namespace `60_vqc_gain`), after rate tuning by Amendment 44 B's protocol (3,600 runs, `59_vqc_gain_tune`). Re-execution and unclipped re-runs.
+- J = (VQC_gain scaled − VQC_gain unscaled) − (VQC scaled − VQC unscaled).
+- **H-P2** (n = 5, in each setting where Part 1 established a difference): J has the opposite sign to the VQC's own scaling effect, interval excluding 0.
+- **Readings:** H-P1 and H-P2 hold → "the VQC's larger response to input scale is explained, at least in part, by its lack of a trainable input gain"; H-P2 fails → "the missing input gain does not explain the VQC's larger response to scale" (a limit). Where Part 1 finds no difference, Part 3 is descriptive.
+
+**Approved** by the PI on 17 December 2026 (17:47 IST), with Part 3 in all five settings.
+
+---
+
+## Amendment 47 — written 18 December 2026: is the no-CNOT circuit a classical model in disguise? (exploratory)
+
+Written after Amendment 41's results and stage 3's no-CNOT − VQC results in all five settings; before any run of an elementwise classical head.
+
+**Why.** No-CNOT > VQC is stage 3's most robust result (+0.025 to +0.098 at n = 5, positive in every setting and at every n). Amendment 41 does not support saturation as its cause.
+
+**The circuit.** The no-CNOT head (`entangle=False`, readout `single`) applies RY(x_i) to |0⟩ (Bloch vector (sin x_i, 0, cos x_i)), then two `Rot` gates on that qubit only (one rotation M_i of 3-D space), and measures ⟨X_i⟩. So **output_i = M_i[1,1]·sin x_i + M_i[1,3]·cos x_i = A_i sin(x_i + φ_i), A_i ≤ 1**: each output depends on its own input only, through one sinusoid; the 24 angles reduce to 8 numbers. **Hypothesis H47:** the no-CNOT circuit scores higher than the VQC because its function class is much more restricted (separable, one frequency per input); nothing quantum is involved.
+
+**Part 1** (saved runs). For every saved no-CNOT run (5 settings × 4 datasets × n = 5 and 100 × 40 seeds): rebuild M_i from the saved `Rot` weights and compare the formula's outputs with the circuit's on the run's test inputs. **P47-1:** the largest absolute difference ≤ 1e-6 in every run. A failure means a bug, and everything after it stops.
+
+**Part 2** (new runs). Arm `sine_elementwise`: output_i = a_i sin x_i + b_i cos x_i, 8 parameters, no mixing; a_i, b_i initialised from the same seed's initial no-CNOT angles through the formula, so at initialisation it is the same function. Only the parametrisation (and with it the training path) differs. A function-class control, not a parameter-matched one. Tuning (Amendment 44 B's protocol, 1,800 runs, `61_sine_elem_tune`), then 5 settings × 4 datasets × n = 5–100 × 40 seeds = 4,000 runs (`62_sine_elem`). Features as each setting's no-CNOT runs (main: the 10 October cache, CPU). Re-execution and unclipped re-runs.
+- Contrasts (B = 2000, BH): `sine_elementwise` − no-CNOT; − VQC; − matched.
+- **P47-2** (each setting, n = 5): contrast 1's interval lies inside [−0.01, +0.01]. The margin is below every no-CNOT − VQC effect at n = 5.
+- **Readings:** holds → "an 8-parameter classical elementwise sinusoid reproduces the no-CNOT circuit; its advantage over the VQC comes from its restricted function class, not from anything quantum"; above +0.01 → "the classical form of the same function class does better than the circuit; the parametrisation matters"; below −0.01 → "the circuit's parametrisation does better than the classical form of the same function class; the function class alone does not explain the no-CNOT result"; straddling → "equivalence is not resolved at this sample size".
+
+**Approved** by the PI on 18 December 2026 (08:31 IST).
+
+---
+
+## Amendment 48 — written 18 December 2026: why does the gain sit in BloodMNIST? (exploratory)
+
+Written after Amendment 40 part B; before any analysis below.
+
+**Hypotheses.** H48-1 (overfitting): at n = 5 the matched head overfits BloodMNIST more than the other datasets, and the VQC and sine heads gain there because they overfit less. H48-2 (headroom): at n = 5 the matched head scores lowest on BloodMNIST.
+
+**Measure** (as fixed by the record of 18 December, F1): the loss gap, test cross-entropy − train cross-entropy, computed by Amendment 33 R1's method (`scripts/r1_fit_gap.py`): each run rebuilt from its saved weights at the selected checkpoint, evaluated in evaluation mode, with R1's integrity check (1e-5 against the stored test probabilities). The AUC gap (train − test) is reported, not interpreted in a cell where train AUC = 1.0 in ≥ 90% of runs (R1's rule). Arms: matched, VQC, sine, and the bounded matched head (main: `43_new_arms`; E-settings: Amendment 49 A). Settings: all five; n = 5 and 100.
+
+**Predictions** (n = 5; seed bootstrap within cells, B = 2000):
+- **P48-1a:** matched's loss gap is larger on BloodMNIST than on each other dataset, in main, E6 and E1.
+- **P48-1b:** on BloodMNIST, gap(matched) − gap(VQC) > 0 and gap(matched) − gap(sine) > 0 (intervals above 0), in the same settings.
+- **P48-1c:** across the 20 setting × dataset cells, Spearman(VQC − matched AUC, gap(matched) − gap(VQC)) > 0 (interval above 0).
+- **P48-2** (descriptive): matched's test AUC at n = 5 is lowest on BloodMNIST in main, E6 and E1.
+
+**Readings.** P48-1a–c hold → "the BloodMNIST gain goes with a smaller generalisation gap: consistent with regularisation (exploratory; association, not cause)"; P48-1 fails → "the BloodMNIST gain is not explained by overfitting". The bounded matched head separates "overfits less" from "less confident" (Amendment 49 A's readings). E2 and E5 (no Blood gain) are reported as the contrast.
+
+**Approved** by the PI on 18 December 2026 (09:51 IST).
+
+---
+
+## Record of 18 December 2026: design review of Amendments 43–48 before any code (F1, F3–F6)
+
+Checked against the code at cf6705d.
+
+- **F1 (Amendment 48's measure).** The running train AUC of `--train-history` is measured during the epoch, not at the selected checkpoint, and is absent for the main-setting runs; at n = 5 train AUC is often 1.0. Amendment 48 therefore uses R1's loss gap, as written in it above.
+- **F3 (Amendment 48's runs).** Main: the CPU runs of the study's main contrasts, rebuilt from their re-executions' weights — VQC `31`, matched `32`, sine and bounded matched `43`, on the 10 October cache. E-settings: their own namespaces. Every weight file is checked to exist before any statistic; a missing one stops the analysis.
+- **F4 (Amendment 47, main features).** `sine_elementwise` in the main setting trains on the 10 October cache, CPU, as the no-CNOT runs of `43_new_arms`; its tuning uses the features of the no-CNOT tuning (`42_lr_new_arms`). E-settings use their banks.
+- **F5 (Amendment 47).** A unit test checks the closed form against PennyLane's `Rot` directly, on random angles and inputs, before Part 1 runs. The study's coupled L2 (1e-4) acts on 8 coefficients in the classical form and on 24 angles in the circuit; this is part of "parametrisation" in the reading.
+- **F6 (Amendment 46 part 3).** The gains g_i are trained with the quantum learning rate (the circuit's group). Every run of this arm uses one rate for both groups, as the tuning does. With g_i > 1 the angle can pass ±π/2; this is part of what an input gain does.
+- **Facts recorded.** `53_pca_scaled` main used the gate bank, so the new PCA runs in the main setting (Amendments 44 B, 45, 46 part 3) use the bank. Every prediction's sign was checked against its hypothesis; the code tests assert each.
+
+F2 (the bounded matched head in the E-settings) became Amendment 49 A.
+
+**Approved** by the PI on 18 December 2026 (22:57 IST), before any code.
+
+---
+
+## Amendment 49 — written 18 December 2026: two gaps closed instead of stated as limits (exploratory)
+
+Written after the design review; before any result of Amendments 43–48.
+
+**Part A: the bounded matched head in every setting.** A smaller loss gap can mean "overfits less" or only "less confident": bounded outputs lower the loss gap (R1's caveat). The bounded matched head (R4: matched with a tanh on its output; 24 parameters) is bounded like the VQC and sine heads but has matched's function class. Arm `matched_bounded`, unchanged, in E6, E1, E2, E5: tuning by Amendment 44 B's protocol (1,440 runs, `63_bounded_tune`), then 40 seeds × n = 5–100 × four datasets (3,200 runs, `64_bounded`); each setting's bank; re-execution and unclipped re-runs. Used as a fourth comparator in Amendment 48, and for VQC − bounded matched AUC in every setting (R4's contrast, extended). Readings on BloodMNIST at n = 5, per setting:
+
+| Loss gap of bounded matched | Reading |
+|---|---|
+| ≈ the VQC's (difference interval contains 0) and smaller than matched's | "the smaller gap comes with bounded outputs, not with the VQC's function class: it reflects confidence, not less overfitting" |
+| ≈ matched's and larger than the VQC's | "the smaller gap is not explained by bounded outputs alone" |
+| anything else | reported as observed |
+
+**Part B: thresholded metrics vs AUC** (saved predictions). At n = 5, VQC − matched balanced accuracy is +0.016 (E5) and +0.029 (E6) while AUC shows no clear difference. AUC depends only on ranking; balanced accuracy also on the decision threshold. Method (Amendment 33 C2, unchanged where it applies): one stratified split of each dataset's test images into halves A and B (`numpy.default_rng(20261209)`), the same for every run. Per run, the decision rule is chosen on A and measured on B: binary datasets — the threshold on p(class 1) maximising balanced accuracy over every distinct score (ties to the value closest to 0.5); multi-class — additive per-class offsets to the log-probabilities maximising balanced accuracy, by coordinate ascent (grid −3 to +3 in steps of 0.1; 3 passes; classes in index order). Balanced accuracy on B with the argmax rule and with the re-chosen rule; AUC on B. VQC − matched at n = 5; B = 2000; BH; E5, E6, with main, E1, E2 beside.
+- **P49-B1:** with the re-chosen rule, VQC − matched balanced accuracy at n = 5 in E5 and E6 lies inside [−0.01, +0.01].
+- **Readings:** holds → "the VQC's advantage in thresholded metrics comes from where its default threshold falls, not from better ranking of the images"; fails → "the VQC's thresholded advantage persists with a re-chosen threshold, so it is not only a threshold effect".
+
+**Not tested: why the sine head fails in E2.** A causal test would change more than one thing at once, and saved weights show only an association. It stays a stated limit.
+
+**Approved** by the PI on 18 December 2026 (22:59 IST), before any code.
