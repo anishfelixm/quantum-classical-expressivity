@@ -4251,3 +4251,13 @@ Written after the code of Amendments 43–49 was committed (`8d3c7af`) and the f
 4. **Clinical metrics** (Amendment 38's definitions and bootstrap, `clinical_metrics.py`; descriptive). Sensitivity, specificity, balanced accuracy, macro F1, ECE and Brier, beside every AUC contrast of Amendments 43, 44 A, 45, 46 and 47 and 49 A, on the same cells, for recorded runs only. A four-side contrast gives its two inner contrasts. There are no p-values, no BH and no predictions.
 
 **Approved** by the PI on 20 December 2026 (11:43 IST): item 1 explicitly. For items 3 and 4 he asked for "the best research call"; the choices above are that call, made before any result. Item 2 repeats stage 3's check.
+
+---
+
+## Record of 22 December 2026 (22:39 IST): the edge rule's count, and the end of the grid
+
+Written after role S44's first session stopped in the main setting, before any selection of `57_pca_tune` was used.
+- **The count.** The record of 20 December says "at most three extensions, as stage 3's role TS ran it". TS counts *rounds*: each round extends every selection on the edge by one point, and there are at most three rounds. The notebook counted the total number of extensions over all arms instead. Main had four selections on the edge in its first round, so the role stopped after one round. Fixed to count rounds, as in TS. Rounds already run are counted from the saved runs: a selection's extensions are its rates beyond the base grid. The 240 runs of that first round are kept: main, 3e-1, the VQC under `pca`, `pca_scaled` and `pca_common`, and matched under `pca_scaled`. They belong to `57_pca_tune` and are re-executed with it.
+- **The end of the grid.** The plan defines the extension points as 1e-4 and 3e-5 below, and 3e-1 and 1 above. Stage 3's role TS would stop if a selection reached 1 or 3e-5. For this batch, such a selection is **used, and reported as "at the end of the extended grid"**; the true optimum may lie beyond it. The selection file records it (`end_of_grid`), and the validation curve beside it shows how far the curve was still rising. Not extended further: the circuit's trained parameters are rotation angles, and a step of 1 radian or more per update is already a coarse search of a periodic parameter. For Amendment 44 B's question, a rate at 1 is in any case far closer to the arm's optimum than the rate its earlier runs used.
+
+**Approved** by the PI on 22 December 2026 (22:39 IST); he asked for the best research call on both points. Approved before the main-setting selection was completed.
