@@ -4360,3 +4360,46 @@ Written after S44's selections, **before any run of `58_pca_retuned` and before 
 **Cost.** From S44's per-n display, about 14 VQC and 15 matched label-n cells, 160 runs each: about 2,200 circuit runs (about 7–8 session-hours) and 2,400 classical runs (under 1); re-execution about the same. `Z52T` prints the exact list.
 
 **Approved** by the PI on 23 December 2026 (16:07 IST), before any run of it: every tuned n (5, 20, 100), not n = 5 only.
+
+---
+
+## Record of 23 December 2026 (about 16:40 IST): Amendment 46 on the re-tuned runs (before any of its results)
+
+Written after a trace of every analysis that reads runs at Amendment 39's untuned rates. **No Amendment 46 result existed** when this was written: role `Z46A` writes `batch_a46p1_<setting>.json` to `stage3/batch` as its first output, and on 23 December that folder held only `batch_a44b.json` (checked by the PI).
+
+**What the trace found.** Amendment 44 B's reading re-reports Amendments 39 and 45 on the re-tuned runs (family `a44r`), but Amendment 46 also reads those runs and was not listed. All three of its parts used Amendment 39's runs, at rates that S44 shows were 10 to 1,000 times below each arm's own:
+- Part 1 (I): the VQC's and the matched head's scaling effects, both at untuned rates.
+- Part 2 (H-P1): the matched head's input gain from `fc.weight`. At 1e-3 with at most 100 steps, `fc.weight` can barely move from its initialisation, so the check could not see compensation even where it exists.
+- Part 3 (J): the gain head at **its tuned rate** against the VQC at **its untuned rate**. The two arms of the contrast differed in tuning as well as in the input gain, a confound of the kind the study removes everywhere else.
+
+**The change.** Every part compares each arm at its own tuned rate: the VQC and matched sides come from `58_pca_retuned` at S44's selections (Part 2: the matched head's weights from its re-execution `C_58_pca_retuned`). The version first written, on Amendment 39's runs, is computed with the same draws and reported beside, descriptive. The hypotheses, predictions (H-P1, H-P2), thresholds and readings are unchanged. Roles `Z46A` and `Z46B` now run after `L44` and `U44`.
+
+**Every other use of Amendment 39's rates** (found by searching the analysis code for them): Amendment 44 B's B-P1 (the comparison itself), `a44r`'s original sides (by design), Amendment 45 (by design, with `a44r` beside), Amendment 51's "old rate" (by design). No other.
+
+**Approved** by the PI on 23 December 2026 (about 16:40 IST).
+
+---
+
+## Amendment 53 — written 23 December 2026: per-n rates for the learned projection at n = 20 and 100 (exploratory sensitivity analysis)
+
+Written with the record above, **before any run or analysis of it**.
+
+**Why.** Amendment 52 tests per-n rates for the frozen projection at n = 5, 20 and 100. The learned projection carries the study's main results, including how VQC − matched changes with n, and its per-n rates were tested at n = 5 only (Amendment 40 part D, then Amendment 43). A rate that is right pooled but wrong at n = 100 can bend the curve over n in the same way. The same rule is applied so the two projections are treated alike.
+
+**The rule** (role `Z53T`, any CPU; computed from saved tuning runs before any run). Per setting, arm (VQC, matched) and n ∈ {20, 100}: the rate with the highest mean validation AUC over that n's 20 tuning cells, in the setting's own tuning runs (main: `09_lr_selection`, the study's; an E-setting: its stage-3 tuning namespace). Where it differs from the arm's pooled rate (the rate of its reported runs), the arm is re-run at that n only, at its per-n rate, on the 40 confirmatory seeds and four datasets (namespace `69_learned_pern`; roles `R53Q`, `R53C`; re-executed and the clipped runs without clipping: `L53`, `U53`). The main setting's re-runs use the features and arguments of the runs they are compared with: the 10 October cache with `31_entangling_range`'s arguments (VQC) or `32_squash`'s (matched, `--with-tanh`), the rate only changed. n = 5 is Amendment 43's; n = 10 and 50 have no per-n optimum. Ties go to the first rate in sorted order; a second run of `Z53T` must reproduce the table.
+
+**Contrast** (family `a53`, role `Z53`). VQC − matched at each n where either arm's rate changes, as Amendment 43's four-side statistic: delta_1 with per-n rates, delta_0 with the reported runs, D = R. Same engine, recorded and without clipping, clinical metrics beside.
+- **P53:** the sign of R is the sign of the VQC's validation gain from its per-n rate minus the matched head's (recorded in `Z53T`'s table before any run).
+- **Reading:** Amendment 43's ("robust to the rate rule" / "depends on the rate rule").
+
+**What does not change.** Every reported result, prediction and wording. The per-n result is reported beside the pooled one, never instead of it.
+
+**Cost.** Known when `Z53T` prints its list: 160 runs per changed arm-n cell, at most 20 cells (5 settings × 2 arms × 2 n).
+
+**Approved** by the PI on 23 December 2026 (about 16:40 IST), before any run or analysis of it.
+
+---
+
+## Record of 23 December 2026: run units named with their n (no analysis changed)
+
+A role that runs one arm at several n (Amendments 52 and 53) built two run units with one name, so they would share a log file and a slot in the notebook's job queue. Each unit's name now carries its n. Found before any run of `68_pca_pern`; names only, no run or result changes.
