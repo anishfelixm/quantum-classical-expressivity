@@ -4274,3 +4274,43 @@ Written after a review of the batch's code against this plan, at the PI's reques
    - S-P1's criterion is printed beside, descriptive. Amendment 39's verdicts and wording do not change, as Amendment 44 B says.
 2. **One contrast beyond the plan's words:** VQC − matched under `pca` in the E-settings. This is Amendment 33 G-P1's frozen-PCA contrast, and its arms are the same runs that B-P1 tests. It is reported in the same way, descriptive, with no verdict re-scored. **Approved** by the PI on 23 December 2026 (12:42 IST), before any re-run existed.
 3. **A check before training on the 10 October cache.** If a cache file is missing, `01` builds it, and the backbone constructor then consumes random draws before the head is initialised (Amendment 26). Such a run would not start as its comparison runs did (31, 43). The notebook now checks every file a tuning or run unit on that cache needs (T47C; R43Q and R47C in main) and stops before training if any is missing. Nothing else changes.
+
+---
+
+## Record of 23 December 2026: Amendment 44 B's selections (`57_pca_tune`)
+
+Written after role S44 finished (at `8d3c7af`, the commit that recorded the tuning), **before any run of `58_pca_retuned`**. Validation AUC on the tuning seeds; exploratory. The rule is the plan's (Amendment 16(a), Amendment 33's edge rule as recorded on 20 and 22 December); this record only states what it selected.
+
+| Setting | VQC `pca` | VQC `pca_scaled` | VQC `pca_common` | matched `pca` | matched `pca_scaled` | matched `pca_common` | used (Amendment 39): VQC / matched |
+|---|---|---|---|---|---|---|---|
+| main | 1 | 1 | 1 | 3e-2 | 1e-1 | 3e-2 | 1e-2 / 1e-2 |
+| E6 | 1 | 1 | 1 | 1e-1 | 1e-1 | 1e-1 | 3e-3 / 1e-3 |
+| E1 | 1 | 1 | 1 | 1e-1 | 1e-1 | 1e-1 | 1e-2 / 1e-2 |
+| E2 | 1 | 1 | 1 | 1e-1 | 1e-1 | 3e-2 | 3e-3 / 3e-3 |
+| E5 | 1 | 1 | 1 | 3e-1 | 1e-1 | 1e-1 | 1e-3 / 1e-3 |
+
+- **Edge extensions.** Every VQC label: two rounds (3e-1, then 1). Matched: main `pca_scaled`; E6 and E1, all three projections; E2 `pca` and `pca_scaled`; E5 `pca_scaled` and `pca_common` (3e-1 each); E5 `pca` (3e-1, then 1, where its validation AUC fell). Every extension run belongs to `57_pca_tune` and is re-executed with it.
+- **End of the grid.** All 15 VQC labels selected 1, the last point the plan defines, with validation AUC still rising there. Each is used, and reported as "at the end of the extended grid" (record of 22 December). No matched label is at an end.
+- **B-P1 fails for all 30 labels.** All 30 arms are re-run in `58_pca_retuned` at the rates above: the 40 confirmatory seeds, every n, four datasets (24,000 runs, 12,000 of them circuit runs). Amendment 39's and 45's contrasts are reported again beside the originals (family `a44r`, role `Z44R`). Amendment 39's results and wording do not change.
+- Nothing else changes: no prediction, reading, test or rate of any other arm.
+
+---
+
+## Amendment 50 — written 23 December 2026: one rate beyond the end of the grid (exploratory; validation only)
+
+Written after S44's selections (record above), **before any run of it, and before any selection of Amendments 46, 47 and 49 A existed** (roles S46, S47 and S49 had not run).
+
+**Why.** The record of 22 December uses a selection at the end of the extended grid and reports it as such; the true optimum may lie beyond it. S44 put all 15 VQC labels at 1, still rising. An arm run below its own optimum is at a disadvantage in every contrast it enters, by an amount not yet known. One more rate measures it.
+
+**What.** Every label that a batch selection file (S44, S46, S47, S49) lists as at the end of the grid is tuned at one rate beyond it: 3 beyond 1, 1e-5 beyond 3e-5. Amendment 16(a)'s protocol, unchanged: tuning seeds 90001–90005, n = 5, 20, 100, four datasets, validation AUC; the label's own setting, projection and feature source (main: the gate bank, or the 10 October cache where the label was tuned on it). Namespace `65_rate_probe`, recorded by one commit; every run re-executed (IDENTICAL), and the clipped runs run without clipping, as for every tuning namespace. Known now: 15 VQC labels, 900 circuit runs (about 3 session-hours); 60 more runs for each label S46, S47 or S49 leaves at an end.
+
+**Analysis** (`scripts/analyse_rate_probe.py`, role `Z50`; descriptive; recorded and without clipping). Per label: the mean validation AUC at the selected rate (its tuning runs) and at the probe rate, over the same 60 cells, paired cell by cell (same seed, split, initialisation and data; only the rate differs); the mean difference; the cells that rise; the mean difference per dataset and per n. Check: the mean at the selected rate equals the selection file's own value, so the rows read are the rows the selection used. No p-value and no interval: five tuning seeds and 10–20 validation images per cell support a description, not a test.
+
+**Reading** (fixed now).
+- Probe mean lower: "turns down". The selected rate is the highest of the rates tried, and the next point is lower; the end-of-grid flag is reported with that.
+- Probe mean not lower: "still rising". The arm's validation optimum lies at or beyond the probe rate. Every confirmatory result of that arm is reported as from an arm run below its validation optimum, by at least that difference in validation AUC, so its contrasts are conservative against it.
+- **No selection, rate, run, prediction or verdict changes.** A probe rate is never used for a confirmatory run: that would be a selection made on one more point than the plan's grid, chosen after seeing where the curve went.
+
+**Prediction:** none. The validation curves give no basis: the VQC's last increment shrinks in some labels (E1 `pca`: +0.009 to 3e-1, +0.002 to 1) and grows in others (E5 `pca`: +0.008, then +0.025).
+
+**Approved** by the PI on 23 December 2026: the check of S44's 15 VQC labels at 3 at 15:20 IST, and its extension to every end-of-grid label of S46, S47 and S49, by the same rule, at 15:25 IST; both before any run of it, and the extension before any of those selections existed.
