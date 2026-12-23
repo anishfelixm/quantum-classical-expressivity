@@ -512,7 +512,7 @@ def test_probe_namespace_is_registered_and_the_notebook_runs_it():
     nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
     c1, c3, c8 = ("".join(nb["cells"][i]["source"]) for i in (1, 3, 8))
     assert 'PROBE_NS = "65_rate_probe"' in c1 and '"50T": PROBE_NS' in c1
-    assert '["P50Q", "P50C"]' in c1 and '"Z50"' in c1.split("ANY_CPU")[1].splitlines()[0]
+    assert '"P50Q", "P50C"' in c1 and '"Z50"' in c1.split("ANY_CPU")[1].splitlines()[0]
     assert 'if ROLE in ("P50Q", "P50C", "Z50", "L50T", "U50T"):' in c3 and '"## Amendment 50" in plan' in c3
     assert "--experiment {PROBE_NS}" in c8 and "--lrs {it['probe']}" in c8 and "analyse_rate_probe.py --list" in c8
     assert "run_units(PROBE_NS" in c8
@@ -523,3 +523,179 @@ def test_plan_has_amendment_50_and_its_reading():
     a = plan[plan.index("## Amendment 50"):]
     assert "never used for a confirmatory run" in a and "**Prediction:** none" in a
     assert "turns down" in a and "still rising" in a
+
+
+# ------------------------------------------------------------------ Amendment 51: rate or steps?
+a51 = importlib.import_module("analyse_amendment51")
+
+
+def test_09_keys_unchanged_without_the_circuit_rate():
+    t = importlib.import_module("09_lr_selection")
+    base = t.tune_keys("pathmnist", 5, 90001, "quantum_vqc", 1e-2, backbone="densenet121", bottleneck="pca")
+    assert "lrq" not in base and base == dict(dataset="pathmnist", regime=5, dim=4, seed=90001, arm="quantum_vqc",
+                                              lr="1e-02", bb="densenet121", bn="pca")
+    k = t.tune_keys("pathmnist", 5, 90001, "quantum_vqc", 1.0, bottleneck="pca", lr_quantum=1e-3)
+    assert k["lr"] == "1e+00" and k["lrq"] == "1e-03"
+    with pytest.raises(ValueError):
+        t.run_cell("pathmnist", 5, 90001, "matched_param_fullrank", 1e-2, lr_quantum=1e-3)
+
+
+def test_replay_passes_the_circuit_rate_only_when_keyed(monkeypatch, tmp_path):
+    rp = importlib.import_module("replay")
+    got = []
+
+    class Mod:
+        EXPERIMENT = None
+
+        @staticmethod
+        def run_cell(*a, **kw):
+            got.append(kw)
+    f = tmp_path / "x.json"
+    f.write_text("{}")
+    monkeypatch.setattr(rp.shards, "shard_path", lambda target, **k: str(f))
+    k = dict(dataset="pathmnist", regime=5, dim=4, seed=90001, arm="quantum_vqc", lr="1e+00", bn="pca")
+    rp.run_one(Mod, "57_pca_tune", "C_57_pca_tune", {"keys": k})
+    rp.run_one(Mod, "67_group_rates", "C_67_group_rates", {"keys": dict(k, lrq="1e-03")})
+    assert "lr_quantum" not in got[0] and got[1]["lr_quantum"] == 1e-3 and got[1]["bottleneck"] == "pca"
+
+
+def _norms(tmp_path, name, arr):
+    d = tmp_path / "step_norms"
+    d.mkdir(exist_ok=True)
+    np.savez(d / f"{name}.npz", norms=np.asarray(arr, dtype=np.float64))
+    return f"step_norms/{name}.npz"
+
+
+@pytest.mark.parametrize("case", ["same", "differs", "ref_not_identical"])
+def test_long_run_prefix_is_checked_against_the_c_step_norms(monkeypatch, tmp_path, case):
+    rp = importlib.import_module("replay")
+    monkeypatch.setattr(rp.config, "ARTIFACT_ROOT", str(tmp_path))
+    monkeypatch.setattr(rp, "on_cpu_original", lambda s: True)
+    ref_steps = [0.1 * i for i in range(1, 101)]                       # 100 epochs x 1 step
+    long_steps = ref_steps + [0.5] * 400
+    if case == "differs":
+        long_steps[37] += 1e-12
+    cref = {"replay_check": {"verdict": "IDENTICAL" if case != "ref_not_identical" else "DIFFERENT"},
+            "recorded": {"step_norms_file": _norms(tmp_path, "c", ref_steps)}, "epochs_run": 100}
+    cp = tmp_path / "c.json"
+    cp.write_text(json.dumps(cref))
+    monkeypatch.setattr(rp.shards, "shard_path", lambda ns, **k: str(cp))
+    rec = {"keys": {"arm": "quantum_vqc"}, "epochs_run": 100}
+    new = {"recorded": {"step_norms_file": _norms(tmp_path, "b", long_steps)}, "epochs_run": 500}
+    v = rp.check_budget("57_pca_tune", rec, new)["verdict"]
+    assert v.startswith({"same": "PREFIX IDENTICAL", "differs": "PREFIX DIFFERENT",
+                         "ref_not_identical": "not compared"}[case])
+
+
+def test_a51_at_the_end_and_epochs_of_both_record_kinds():
+    assert a51.at_end(90, 100) and a51.at_end(99, 100) and not a51.at_end(89, 100) and not a51.at_end(95, 96)
+    assert a51.epochs({"best_epoch": 91, "epochs_run": 100}) == (91, 100)
+    assert a51.epochs({"metrics": {"best_epoch": 3, "epochs_run": 50}}) == (3, 50)
+
+
+def _rec(arm, bn, lr, n, seed, ds, b, e, bb="densenet121", img=224, val=0.8, test=0.8, lrq=None, verdict=None):
+    k = dict(dataset=ds, regime=n, dim=4, seed=seed, arm=arm, lr=f"{lr:.0e}", bn=bn)
+    if bb:
+        k["bb"] = bb
+    if img:
+        k["img"] = img
+    if lrq is not None:
+        k["lrq"] = f"{lrq:.0e}"
+    r = {"keys": k, "best_epoch": b, "epochs_run": e, "val_auc": val, "test_metrics": {"auc": test}}
+    if verdict:
+        r["replay_check"] = {"verdict": verdict}
+    return r
+
+
+def _twenty(**kw):
+    return [_rec(seed=s, ds=d, **kw) for d in a51.DATASETS for s in a51.TUNE_SEEDS]
+
+
+IT51 = {"setting": "E5", "arm": "quantum_vqc", "bn": "pca", "label": "quantum_vqc@pca", "old": 1e-3, "selected": 1.0}
+
+
+@pytest.mark.parametrize("ends,listed", [(5, True), (4, False)])
+def test_a51_c_list_threshold(ends, listed):
+    rows = [_rec("quantum_vqc", "pca", 1e-3, 5, s, d, 95 if i < ends else 40, 100 if i < ends else 71)
+            for i, (d, s) in enumerate((d, s) for d in a51.DATASETS for s in a51.TUNE_SEEDS)]
+    t = a51.summarise_epochs(rows)
+    assert t[("E5", "quantum_vqc@pca", "1e-03", 5)]["share_at_end"] == ends / 20
+    assert bool(a51.c_list(t, [IT51])) == listed                      # 5 of 20 = 25%: listed; 4: not
+
+
+def test_a51_c_list_needs_all_twenty_runs():
+    t = a51.summarise_epochs(_twenty(arm="quantum_vqc", bn="pca", lr=1e-3, n=5, b=95, e=100)[:19])
+    with pytest.raises(SystemExit):
+        a51.c_list(t, [IT51])
+
+
+@pytest.mark.parametrize("t1000_old,reading", [(0.89, "steps"), (0.71, "rate"), (0.80, "both")])
+def test_a51_part_c_readings(t1000_old, reading):
+    rec = (_twenty(arm="quantum_vqc", bn="pca", lr=1e-3, n=5, b=99, e=100, test=0.70)
+           + _twenty(arm="quantum_vqc", bn="pca", lr=1.0, n=5, b=60, e=91, test=0.90))
+    long_ = (_twenty(arm="quantum_vqc", bn="pca", lr=1e-3, n=5, b=400, e=601, test=t1000_old,
+                     verdict="PREFIX IDENTICAL (100 epochs, 100 step norms)")
+             + _twenty(arm="quantum_vqc", bn="pca", lr=1.0, n=5, b=60, e=261, test=0.90,
+                       verdict="PREFIX IDENTICAL (91 epochs, 91 step norms)"))
+    e = a51.part_c_label(IT51, rec, long_)
+    assert e["reading"].startswith(reading) and abs(e["g_rate"] - 0.2) < 1e-12
+    assert abs(e["ample"] - (0.90 - t1000_old)) < 1e-12
+
+
+def test_a51_part_c_stops_on_a_long_run_that_does_not_repeat():
+    rec = (_twenty(arm="quantum_vqc", bn="pca", lr=1e-3, n=5, b=99, e=100)
+           + _twenty(arm="quantum_vqc", bn="pca", lr=1.0, n=5, b=60, e=91))
+    long_ = (_twenty(arm="quantum_vqc", bn="pca", lr=1e-3, n=5, b=99, e=600, verdict="PREFIX DIFFERENT")
+             + _twenty(arm="quantum_vqc", bn="pca", lr=1.0, n=5, b=60, e=261, verdict="PREFIX IDENTICAL (x)"))
+    with pytest.raises(SystemExit):
+        a51.part_c_label(IT51, rec, long_)
+
+
+def _sixty(**kw):
+    return [r for n in (5, 20, 100) for r in _twenty(n=n, b=50, e=81, **kw)]
+
+
+@pytest.mark.parametrize("circ,cls,reading", [(0.89, 0.71, "the circuit"), (0.71, 0.89, "the classifier"),
+                                              (0.89, 0.89, "either part alone"), (0.71, 0.71, "neither alone"),
+                                              (0.80, 0.80, "both parts")])
+def test_a51_part_b_readings(circ, cls, reading):
+    rec = (_sixty(arm="quantum_vqc", bn="pca", lr=1e-3, val=0.70) + _sixty(arm="quantum_vqc", bn="pca", lr=1.0, val=0.90))
+    # 09's --lrs is the classifier's rate, --lr-quantum the circuit's
+    grp = (_sixty(arm="quantum_vqc", bn="pca", lr=1e-3, lrq=1.0, val=circ)
+           + _sixty(arm="quantum_vqc", bn="pca", lr=1.0, lrq=1e-3, val=cls))
+    e = a51.part_b_label(IT51, rec, grp)
+    assert e["reading"].startswith(reading)
+    assert abs(e["interaction"] - (0.90 - circ - cls + 0.70)) < 1e-12
+
+
+def test_a51_part_b_keeps_the_two_crossed_cells_apart():
+    rec = _sixty(arm="quantum_vqc", bn="pca", lr=1e-3) + _sixty(arm="quantum_vqc", bn="pca", lr=1.0)
+    grp = _sixty(arm="quantum_vqc", bn="pca", lr=1e-3, lrq=1.0)        # the reverse cell is missing
+    with pytest.raises(SystemExit):
+        a51.part_b_label(IT51, rec, grp)
+    # a crossed run never counts as a both-rates run, and the reverse
+    assert not a51.in_cell(dict(rec[0]["keys"], lrq="1e+00"), IT51, 1e-3)
+    assert not a51.in_cell(rec[0]["keys"], IT51, 1e-3, lrq=1.0)
+
+
+def test_a51_registered_and_in_the_notebook():
+    rp = importlib.import_module("replay")
+    bu = importlib.import_module("build_unclipped_view")
+    assert rp.SOURCES["67_group_rates"] == "09_lr_selection.py" and "67_group_rates" in rp.CROSS_DEVICE
+    assert "67_group_rates" in bu.SOURCES and "67_group_rates" in bu.NO_PREDICTIONS
+    nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
+    c1, c3, c8 = ("".join(nb["cells"][i]["source"]) for i in (1, 3, 8))
+    assert 'GROUP_NS = "67_group_rates"' in c1 and '"51G": GROUP_NS' in c1
+    for r in ("G51Q", "C51Q", "C51C", "Z51A", "Z51"):
+        assert f'"{r}"' in c1
+    assert '"Z51A", "Z51",' in c1.split("ANY_CPU")[1].splitlines()[0]
+    assert '"## Amendment 51" in plan' in c3
+    assert "--lrs {cls} --lr-quantum {circ}" in c8 and "--budget 1000:200 --code-at {sha}" in c8
+    assert "run L44T first" in c8 and 'set(v) <= {"PREFIX IDENTICAL"}' in c8
+
+
+def test_plan_has_amendment_51():
+    plan = open(os.path.join(HERE, "..", "docs", "analysis_plan.md")).read()
+    a = plan[plan.index("## Amendment 51"):]
+    assert "at least 25%" in a and "PATIENCE 200" in a and "test AUC of the validation-selected checkpoint" in a
+    assert a51.BINDS == 0.25 and a51.LAST == 10 and a51.CAP == 100 and a51.MIN_GAIN == 0.005

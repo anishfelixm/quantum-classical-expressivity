@@ -107,6 +107,21 @@ its own namespace and writes artifacts/lr_selection_<namespace>.json.
 
     python src/09_lr_selection.py --experiment 51_e6_tune --backbone densenet121 \
         --arms quantum_vqc matched_param_fullrank fourier_rff matched_sine quantum_vqc_nocnot
+
+THE CIRCUIT'S OWN RATE (Amendment 51 B, 23 December 2026)
+--------------------------------------------------------
+--lr-quantum trains a circuit arm's rotation angles at a rate other than its
+classifier's (--lrs, which every other group takes). Under a frozen projection
+the circuit (head.q_layer) and the classifier are the only trainable parts, so
+the two rates split the arm cleanly in two. Amendment 44 B found the frozen-PCA
+VQC selecting a rate 100-1000 times the one its earlier runs used; this asks
+which of the two parts needed it. The key gains lrq only when the flag is set,
+so every earlier run keeps its name and is re-executed exactly as before; the
+flag is refused for classical arms (no circuit, so no second rate) and in the
+study's own namespace.
+
+    python src/09_lr_selection.py --experiment 67_group_rates --backbone densenet121 \
+        --bottleneck pca --arms quantum_vqc --lrs 1 --lr-quantum 1e-3
 """
 import argparse
 import json
@@ -152,7 +167,7 @@ if _overlap:
 
 
 def tune_keys(dataset, n_per_class, seed, arm, lr, dim=4, head_rank=None, use_tanh=True,
-              backbone=None, imgsize=None, bottleneck=None):
+              backbone=None, imgsize=None, bottleneck=None, lr_quantum=None):
     """The key of one tuning run; every optional part only when set."""
     keys = dict(dataset=dataset, regime=n_per_class, dim=dim, seed=seed,
                 arm=arm, lr=f"{lr:.0e}")
@@ -166,13 +181,17 @@ def tune_keys(dataset, n_per_class, seed, arm, lr, dim=4, head_rank=None, use_ta
         keys["img"] = int(imgsize)
     if bottleneck is not None and bottleneck != "learned":
         keys["bn"] = str(bottleneck)   # Amendment 44 B; absent from every earlier key
+    if lr_quantum is not None:         # Amendment 51 B; absent from every earlier key
+        keys["lrq"] = f"{lr_quantum:.0e}"
     return keys
 
 
 def run_cell(dataset, n_per_class, seed, arm, lr, dim=4, force=False, head_rank=None,
-             use_tanh=True, backbone=None, imgsize=None, bottleneck=None):
+             use_tanh=True, backbone=None, imgsize=None, bottleneck=None, lr_quantum=None):
+    if lr_quantum is not None and arm not in QUANTUM_ARMS:
+        raise ValueError(f"lr_quantum is a circuit's rate; {arm} has no circuit")
     keys = tune_keys(dataset, n_per_class, seed, arm, lr, dim, head_rank, use_tanh,
-                     backbone, imgsize, bottleneck)
+                     backbone, imgsize, bottleneck, lr_quantum)
     if not force and shards.exists(EXPERIMENT, **keys):
         return None
 
@@ -208,7 +227,7 @@ def run_cell(dataset, n_per_class, seed, arm, lr, dim=4, force=False, head_rank=
         model, loaders["train"], loaders["val"], loaders["test"],
         num_classes=C, use_features=True,
         is_quantum=(arm in QUANTUM_ARMS), verbose=False,
-        lr_head=lr, lr_quantum=lr)
+        lr_head=lr, lr_quantum=lr if lr_quantum is None else lr_quantum)
 
     # SELECTION USES VALIDATION ONLY. Test metrics are stored for completeness
     # and are deliberately not consulted by choose_lr().
@@ -442,7 +461,13 @@ def main():
     p.add_argument("--bottleneck", default=None,
                    choices=["learned", "pca", "pca_scaled", "pca_common"],
                    help="Amendment 44 B: tune a frozen-PCA arm; key bn (only when not learned)")
+    p.add_argument("--lr-quantum", type=float, default=None,
+                   help="Amendment 51 B: the circuit's rate, apart from --lrs (the classifier's); key lrq")
     args = p.parse_args()
+    if args.lr_quantum is not None and not other_namespace_ok(args.experiment):
+        p.error("--lr-quantum writes only to another namespace (Amendment 51 B: 67_group_rates)")
+    if args.lr_quantum is not None and any(a not in QUANTUM_ARMS for a in args.arms):
+        p.error("--lr-quantum: circuit arms only")
     if (args.backbone or args.imgsize) and not other_namespace_ok(args.experiment):
         p.error("--backbone/--imgsize write only to a stage-3 namespace")
     if args.bottleneck not in (None, "learned") and not other_namespace_ok(args.experiment):
@@ -497,12 +522,15 @@ def main():
                                        force=args.force, head_rank=args.head_rank,
                                        use_tanh=not args.no_tanh,
                                        backbone=args.backbone, imgsize=args.imgsize,
-                                       bottleneck=args.bottleneck)
+                                       bottleneck=args.bottleneck,
+                                       lr_quantum=args.lr_quantum)
                         if out is None:
                             continue
                         eta = (time.time() - t0) / done * (total - done) / 3600
                         print(f"[{done}/{total}] {ds} n={n} s={seed} {arm:24s} "
-                              f"lr={lr:.0e} val_auc={out['val_auc']:.4f} "
+                              f"lr={lr:.0e}"
+                              f"{'' if args.lr_quantum is None else f' lrq={args.lr_quantum:.0e}'} "
+                              f"val_auc={out['val_auc']:.4f} "
                               f"ETA {eta:.1f}h", flush=True)
 
     if other_namespace:

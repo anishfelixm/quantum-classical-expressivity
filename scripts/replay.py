@@ -198,7 +198,8 @@ SOURCES = {ns: SCRIPT_01 for ns in (
     "55_rate_n5", "56_pca_common", "58_pca_retuned",   # Amendments 43, 45, 44 B
     "60_vqc_gain", "62_sine_elem", "64_bounded")}      # Amendments 46, 47, 49 A
 BATCH_TUNE = ("57_pca_tune", "59_vqc_gain_tune", "61_sine_elem_tune", "63_bounded_tune",  # 44 B, 46, 47, 49
-              "65_rate_probe")                                                       # Amendment 50
+              "65_rate_probe",                                                       # Amendment 50
+              "67_group_rates")                                                      # Amendment 51 B
 STAGE3_TUNE = ("45_e1_tune", "47_e2_tune", "49_e5_tune", "51_e6_tune")
 SOURCES.update({"03_robustness_v2": "03_robustness_evaluation.py",
                 "09_lr_selection": "09_lr_selection.py",
@@ -222,7 +223,7 @@ CROSS_DEVICE = {"17_fulldata", "31_entangling_range", "32_squash", "34_lr_inheri
                 "55_rate_n5", "56_pca_common", "57_pca_tune", "58_pca_retuned",    # Amendments 43-45
                 "59_vqc_gain_tune", "60_vqc_gain", "61_sine_elem_tune", "62_sine_elem",  # 46, 47
                 "63_bounded_tune", "64_bounded",                                   # 49 A
-                "65_rate_probe"}                                                   # Amendment 50
+                "65_rate_probe", "67_group_rates"}                                 # Amendments 50, 51 B
 
 
 def on_cpu_original(source):
@@ -419,7 +420,9 @@ def run_one(mod, source, target, rec):
                      **({"imgsize": int(k["img"])} if "img" in k else {}),
                      # Amendment 44 B: a frozen projection, keyed only when set. A commit
                      # whose run_cell lacks the argument cannot have recorded the key.
-                     **({"bottleneck": str(k["bn"])} if "bn" in k else {}))
+                     **({"bottleneck": str(k["bn"])} if "bn" in k else {}),
+                     # Amendment 51 B: the circuit's own rate, keyed only when set.
+                     **({"lr_quantum": float(k["lrq"])} if "lrq" in k else {}))
     elif fname == "10_capacity_sweep.py":
         mod.EXPERIMENT = target
         mod.run_cell(k["dataset"], int(k["regime"]), int(k["seed"]), int(k["rank"]),
@@ -545,7 +548,10 @@ def check_budget(source, rec, new):
     (same seed, data order and initialisation; the scheduler's patience is fixed
     at 15 and does not depend on the budget). E = the reference run's epochs."""
     ref = rec
-    if source in CROSS_DEVICE:
+    # A CPU-recorded source re-executed on CPU (Amendment 51 C) is compared with the
+    # record itself: on its own device the record is the reference (its C_ re-execution
+    # is IDENTICAL to it). Re-executed on a GPU it is compared with the GPU's R_, as before.
+    if source in CROSS_DEVICE and not on_cpu_original(source):
         path = shards.shard_path("R_" + source, **rec["keys"])
         if not os.path.exists(path):
             return {"verdict": "not compared (no R_ reference on this machine yet)"}
@@ -555,8 +561,40 @@ def check_budget(source, rec, new):
     if not E:
         return {"verdict": "not compared (reference has no epoch count)"}
     v, d = prefix_compare(ref, new, E)
+    if v.startswith("not compared (no per-epoch history") and on_cpu_original(source):
+        # Tuning records (09_lr_selection.py) keep no per-epoch series. Their C_ re-execution
+        # (IDENTICAL to the record) kept the norm of every optimisation step: the long run's
+        # first steps must repeat those bit for bit (Amendment 51 C).
+        v, d = prefix_steps("C_" + source, rec, new, E)
+        return {"verdict": v, "first_difference": d, "reference": "C_" + source}
     return {"verdict": v, "first_difference": d,
             "reference": "R_" + source if ref is not rec else source}
+
+
+def prefix_steps(ref_ns, rec, new, n_epochs):
+    """The step norms of the reference re-execution against the first steps of the new run."""
+    import numpy as np_
+    path = shards.shard_path(ref_ns, **rec["keys"])
+    if not os.path.exists(path):
+        return f"not compared (no {ref_ns} re-execution of this run yet)", None
+    with open(path, encoding="utf-8") as f:
+        ref = json.load(f)
+    if not str((ref.get("replay_check") or {}).get("verdict", "")).startswith("IDENTICAL"):
+        return f"not compared ({ref_ns} is not IDENTICAL to the record)", None
+    files = [(r.get("recorded") or {}).get("step_norms_file") for r in (ref, new)]
+    paths = [os.path.join(config.ARTIFACT_ROOT, x) if x else "" for x in files]
+    if not all(x and os.path.exists(x) for x in paths):
+        return "not compared (a step record is missing)", None
+    with np_.load(paths[0]) as z:
+        a = z["norms"]
+    with np_.load(paths[1]) as z:
+        b = z["norms"]
+    if len(a) % n_epochs or len(b) < len(a):
+        return "PREFIX DIFFERENT", f"steps: reference {len(a)} for {n_epochs} epochs, new run {len(b)}"
+    if not np_.array_equal(a, b[:len(a)], equal_nan=True):
+        i = int(np_.argmax(~((a == b[:len(a)]) | (np_.isnan(a) & np_.isnan(b[:len(a)])))))
+        return "PREFIX DIFFERENT", f"step {i}: {a[i]!r} vs {b[i]!r}"
+    return f"PREFIX IDENTICAL ({n_epochs} epochs, {len(a)} step norms)", None
 
 
 def check_unclipped(source, rec, new):
