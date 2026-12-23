@@ -4403,3 +4403,20 @@ Written with the record above, **before any run or analysis of it**.
 ## Record of 23 December 2026: run units named with their n (no analysis changed)
 
 A role that runs one arm at several n (Amendments 52 and 53) built two run units with one name, so they would share a log file and a slot in the notebook's job queue. Each unit's name now carries its n. Found before any run of `68_pca_pern`; names only, no run or result changes.
+
+---
+
+## Amendment 54 — written 23 December 2026: the tuning score beside the test score (exploratory; saved records)
+
+Written after S44's selections, **before any run of Amendment 50 and before any analysis below**.
+
+**Why.** Every rate in the study is selected on a run's best validation AUC over its epochs: the maximum of the per-epoch validation AUC, on 2 × n images per class (20 for a binary task at n = 5). The maximum of a noisy series is biased upward, and more so the noisier the series. A high rate trains more noisily, so its score is inflated more: the criterion can favour a noisy rate that is not better. S44 put all 15 frozen-projection VQC labels at rate 1, still rising, and Amendment 50 compares 1 with 3. These are the two places where the bias acts most. The tuning records also store the test AUC of the checkpoint chosen on validation; nothing is maximised over on the test set, so it carries no such inflation.
+
+**What is reported** (`scripts/analyse_amendment54.py`, role `Z54`, any CPU, minutes). For every tuning namespace there is: the batch's (57, 59, 61, 63, with Amendment 50's probe rate merged into its label's curve), the stage-3 settings' (45, 47, 49, 51) and the study's main tuning (`09_lr_selection`). Per setting, label and rate, pooled and per n: the mean validation score and the mean test AUC over the same cells; the rate where each curve peaks; the selected rate.
+- **Reading per label:** "same peak"; "test peaks lower" (the validation score favoured a higher rate than the test AUC does: the confirmatory arm may run above its test optimum, a disadvantage to it); or "test peaks higher" (the reverse).
+
+**Amendment 50's reading** (before any of its runs) uses the test AUC of the validation-selected checkpoint instead of the validation score, for the reason above; the validation score is printed beside. Its thresholds and wording are otherwise unchanged.
+
+**What does not change.** Every selection, rate, run, prediction and verdict. The test images are MedMNIST's fixed test set, the one the confirmatory runs are scored on, which is why nothing is chosen from this table: it describes the selection criterion and does not replace it. Tuning seeds only.
+
+**Approved** by the PI on 23 December 2026 (between 17:10 and 17:15 IST), before any run of Amendment 50 and before any analysis here.
