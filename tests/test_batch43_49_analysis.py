@@ -429,7 +429,7 @@ def test_probe_labels_refuse_incomplete_selections(tmp_path, case):
         rp50.probe_labels(str(tmp_path))
 
 
-def _rows(lr, arm="quantum_vqc", bn="pca", bb="densenet121", img=224, val=lambda c: 0.8, extra=None):
+def _rows(lr, arm="quantum_vqc", bn="pca", bb="densenet121", img=224, val=lambda c: 0.8, extra=None, test=None):
     out = []
     for d in rp50.DATASETS:
         for n in rp50.TUNE_REGIMES:
@@ -442,7 +442,8 @@ def _rows(lr, arm="quantum_vqc", bn="pca", bb="densenet121", img=224, val=lambda
                 if img:
                     k["img"] = img
                 k.update(extra or {})
-                out.append({"keys": k, "val_auc": val((d, n, sd))})
+                v = val((d, n, sd))
+                out.append({"keys": k, "val_auc": v, "test_metrics": {"auc": (test or val)((d, n, sd))}})
     return out
 
 
@@ -455,7 +456,7 @@ def test_probe_cells_pick_one_label_and_pair_only_the_rate():
     rows = (_rows(1.0) + _rows(1.0, bn="pca_scaled") + _rows(1.0, bn=None) + _rows(1.0, img=None)
             + _rows(1.0, arm="matched_param_fullrank") + _rows(3e-1) + _rows(1.0, extra={"notanh": 1}))
     c = rp50.cells(rows, ITEM, 1.0)
-    assert len(c) == 60 and set(c.values()) == {0.8}
+    assert len(c) == 60 and set(c.values()) == {(0.8, 0.8)}
     hi = rp50.cells(_rows(3.0, val=lambda c: 0.9 if c[0] == "bloodmnist" else 0.8), ITEM, 3.0)
     e = rp50.describe(ITEM, c, hi)
     assert e["cells_higher"] == 15 and e["cells_equal"] == 45 and abs(e["mean_difference"] - 0.025) < 1e-12
@@ -909,3 +910,34 @@ def test_a53_and_a46_in_the_notebook():
 def test_plan_has_the_a46_record_and_amendment_53():
     plan = open(os.path.join(HERE, "..", "docs", "analysis_plan.md")).read()
     assert "Amendment 46 on the re-tuned runs" in plan and "## Amendment 53" in plan and "**P53:**" in plan
+
+
+def test_a50_reads_test_auc_with_validation_beside():
+    """Amendment 54: a noisier rate can win on the validation maximum and lose on test; the reading follows test."""
+    at1 = rp50.cells(_rows(1.0, val=lambda c: 0.80, test=lambda c: 0.78), ITEM, 1.0)
+    at3 = rp50.cells(_rows(3.0, val=lambda c: 0.83, test=lambda c: 0.76), ITEM, 3.0)
+    e = rp50.describe(ITEM, at1, at3)
+    assert e["reading"].startswith("turns down") and abs(e["val_difference"] - 0.03) < 1e-12
+    assert abs(e["mean_difference"] + 0.02) < 1e-12
+
+
+def test_a54_peaks_and_reading():
+    a54 = importlib.import_module("analyse_amendment54")
+    rows = []
+    for lr, v, t in ((1e-1, 0.80, 0.80), (3e-1, 0.82, 0.81), (1.0, 0.85, 0.79)):
+        rows += _rows(lr, val=lambda c, v=v: v, test=lambda c, t=t: t)
+    c = a54.curves(rows)[("E5", "quantum_vqc@pca")]
+    e = a54.describe("E5", "quantum_vqc@pca", c, 1.0)
+    assert (e["val_peak"], e["test_peak"], e["selected"]) == ("1e+00", "3e-01", "1e+00")
+    assert e["reading"].startswith("test peaks lower") and e["cells_per_rate"] == 60
+    with pytest.raises(SystemExit):
+        a54.describe("E5", "x", {"1e-01": {5: [(0.8, 0.8)] * 20}, "1e+00": {5: [(0.8, 0.8)] * 19}}, None)
+
+
+def test_a54_in_the_plan_and_the_notebook():
+    plan = open(os.path.join(HERE, "..", "docs", "analysis_plan.md")).read()
+    assert "## Amendment 54" in plan and "Amendment 50's reading" in plan
+    nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
+    c1, c3, c8 = ("".join(nb["cells"][i]["source"]) for i in (1, 3, 8))
+    assert '"Z54"' in c1 and '"Z54",' in c1.split("ANY_CPU")[1] and '"## Amendment 54" in plan' in c3
+    assert "scripts/analyse_amendment54.py --selection-dir" in c8

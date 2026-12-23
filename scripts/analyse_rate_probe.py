@@ -28,11 +28,15 @@ same cell at the selected rate in the label's tuning namespace, so seed, split, 
 identical on both sides of every difference; only the rate differs. The mean at the selected rate is checked
 against the selection file's own value (1e-9): the rows read here are the rows the selection was made on.
 
-THE READING (fixed before any probe run)
---------------------------------------
+THE READING (fixed before any probe run; read on TEST AUC by Amendment 54, 23 December 2026)
+-----------------------------------------------------------------------------------------
+The tuning score (a run's best validation AUC over its epochs) is the maximum of a noisy series, inflated more
+for noisier training - and rate 3 trains more noisily than rate 1. So the reading uses the test AUC of each
+run's validation-selected checkpoint (stored in the same records, maximised over nothing); the validation score
+is printed beside.
   probe mean lower   -> "turns down": the selected rate is the highest of the rates tried, the next point
                          lower. The END OF GRID flag is reported with that.
-  probe mean not lower -> "still rising": the arm's validation optimum lies at or beyond the probe rate.
+  probe mean not lower -> "still rising": the arm's optimum lies at or beyond the probe rate.
                          Every confirmatory result of that arm is reported as from an arm run below its
                          validation optimum, by at least this difference: its contrasts are conservative
                          against it.
@@ -138,9 +142,9 @@ def cells(rows, item, lr):
         c = (k["dataset"], int(k["regime"]), int(k["seed"]))
         if c in out:
             raise RuntimeError(f"{item['setting']} {item['label']} {want}: two runs for {c}")
-        if r.get("val_auc") is None:
-            raise RuntimeError(f"{item['setting']} {item['label']} {want}: no validation AUC for {c}")
-        out[c] = float(r["val_auc"])
+        if r.get("val_auc") is None or (r.get("test_metrics") or {}).get("auc") is None:
+            raise RuntimeError(f"{item['setting']} {item['label']} {want}: no validation or test AUC for {c}")
+        out[c] = (float(r["val_auc"]), float(r["test_metrics"]["auc"]))
     if len(out) != CELLS:
         raise SystemExit(f"{item['setting']} {item['label']} at {want}: {len(out)} of {CELLS} cells")
     return out
@@ -150,11 +154,14 @@ def describe(item, at_sel, at_probe, check_file=True):
     """The paired description of one label, and its reading."""
     assert set(at_sel) == set(at_probe)
     keys = sorted(at_sel)
-    d = np.array([at_probe[c] - at_sel[c] for c in keys])
-    m_sel = float(np.mean([at_sel[c] for c in keys]))
-    m_probe = float(np.mean([at_probe[c] for c in keys]))
-    if check_file and abs(m_sel - item["selected_mean_in_file"]) > 1e-9:
-        raise SystemExit(f"{item['setting']} {item['label']}: mean at the selected rate {m_sel:.6f} differs from "
+    # [0] validation score (the tuning criterion), [1] test AUC of the validation-selected checkpoint (the reading)
+    d = np.array([at_probe[c][1] - at_sel[c][1] for c in keys])
+    m_sel = float(np.mean([at_sel[c][1] for c in keys]))
+    m_probe = float(np.mean([at_probe[c][1] for c in keys]))
+    v_sel = float(np.mean([at_sel[c][0] for c in keys]))
+    v_probe = float(np.mean([at_probe[c][0] for c in keys]))
+    if check_file and abs(v_sel - item["selected_mean_in_file"]) > 1e-9:
+        raise SystemExit(f"{item['setting']} {item['label']}: validation mean at the selected rate {v_sel:.6f} differs from "
                          f"the selection file's {item['selected_mean_in_file']:.6f} - not the selection's rows")
     by = {}
     for dim, pos in (("dataset", 0), ("n", 1)):
@@ -165,14 +172,17 @@ def describe(item, at_sel, at_probe, check_file=True):
     lower = m_probe < m_sel
     return {"setting": item["setting"], "label": item["label"], "tune_ns": item["tune_ns"],
             "selected": item["selected"], "probe": item["probe"], "cells": len(keys),
+            "statistic": "test AUC of the validation-selected checkpoint (Amendment 54)",
             "mean_selected": m_sel, "mean_probe": m_probe, "mean_difference": float(np.mean(d)),
+            "val_selected": v_sel, "val_probe": v_probe, "val_difference": v_probe - v_sel,
             "cells_higher": int(np.sum(d > 0)), "cells_lower": int(np.sum(d < 0)), "cells_equal": int(np.sum(d == 0)),
             "by_dataset": by["dataset"], "by_n": by["n"],
             "reading": ("turns down: the selected rate is the highest of the rates tried, the next point lower"
                         if lower else
-                        f"still rising: the validation optimum lies at or beyond {item['probe']:.0e}; every "
-                        f"confirmatory result of this arm is from an arm run below its validation optimum, by at "
-                        f"least {float(np.mean(d)):+.4f} validation AUC (its contrasts are conservative against it)")}
+                        f"still rising: the optimum lies at or beyond {item['probe']:.0e}; every "
+                        f"confirmatory result of this arm is from an arm run below its optimum, by at "
+                        f"least {float(np.mean(d)):+.4f} test AUC on the tuning seeds (its contrasts are "
+                        f"conservative against it)")}
 
 
 def main():
@@ -208,8 +218,9 @@ def main():
         e = describe(it, cells(rows(it["tune_ns"]), it, it["selected"]), cells(rows(PROBE_NS), it, it["probe"]),
                      check_file=not args.unclipped)
         result["labels"].append(e)
-        print(f"  {e['setting']:5s} {e['label']:36s} {e['selected']:.0e} {e['mean_selected']:.4f} -> "
+        print(f"  {e['setting']:5s} {e['label']:36s} test {e['selected']:.0e} {e['mean_selected']:.4f} -> "
               f"{e['probe']:.0e} {e['mean_probe']:.4f}  diff {e['mean_difference']:+.4f} "
+              f"(validation beside {e['val_difference']:+.4f}) "
               f"(higher in {e['cells_higher']} of {e['cells']})  {e['reading'].split(':')[0].upper()}")
     if not items:
         print("  no label at the end of the grid: nothing to probe")
