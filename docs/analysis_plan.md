@@ -4261,3 +4261,16 @@ Written after role S44's first session stopped in the main setting, before any s
 - **The end of the grid.** The plan defines the extension points as 1e-4 and 3e-5 below, and 3e-1 and 1 above. Stage 3's role TS would stop if a selection reached 1 or 3e-5. For this batch, such a selection is **used, and reported as "at the end of the extended grid"**; the true optimum may lie beyond it. The selection file records it (`end_of_grid`), and the validation curve beside it shows how far the curve was still rising. Not extended further: the circuit's trained parameters are rotation angles, and a step of 1 radian or more per update is already a coarse search of a periodic parameter. For Amendment 44 B's question, a rate at 1 is in any case far closer to the arm's optimum than the rate its earlier runs used.
 
 **Approved** by the PI on 22 December 2026 (22:39 IST); he asked for the best research call on both points. Approved before the main-setting selection was completed.
+
+---
+
+## Record of 23 December 2026: a code review before the batch's long runs
+
+Written after a review of the batch's code against this plan, at the PI's request. At this point only `57_pca_tune`'s selections (validation AUC, tuning seeds) exist; no confirmatory result of the batch does.
+
+1. **Amendment 44 B's sensitivity analysis had no code.** The reading says that where B-P1 fails, the arm is re-run (`58_pca_retuned`) and Amendments 39's and 45's contrasts are reported again beside the original. The notebook ran the re-runs, but no analysis used them. Added: family `a44r` of `analyse_batch.py` and role `Z44R`, recorded and without clipping, with clinical metrics beside.
+   - Every contrast that has a re-run arm on a side is recomputed with that side replaced; the other side stays the run the original used.
+   - Contrasts: Amendment 39's (VQC − matched under `pca_scaled`, and under `pca` in main; each arm's `pca_scaled` − `pca`) and Amendment 45's (`pca_scaled` − `pca_common`, `pca_common` − `pca`, VQC − matched under `pca_common`).
+   - S-P1's criterion is printed beside, descriptive. Amendment 39's verdicts and wording do not change, as Amendment 44 B says.
+2. **One contrast beyond the plan's words:** VQC − matched under `pca` in the E-settings. This is Amendment 33 G-P1's frozen-PCA contrast, and its arms are the same runs that B-P1 tests. It is reported in the same way, descriptive, with no verdict re-scored. **Approved** by the PI on 23 December 2026 (12:42 IST), before any re-run existed.
+3. **A check before training on the 10 October cache.** If a cache file is missing, `01` builds it, and the backbone constructor then consumes random draws before the head is initialised (Amendment 26). Such a run would not start as its comparison runs did (31, 43). The notebook now checks every file a tuning or run unit on that cache needs (T47C; R43Q and R47C in main) and stops before training if any is missing. Nothing else changes.
