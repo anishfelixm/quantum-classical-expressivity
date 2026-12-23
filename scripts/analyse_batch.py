@@ -66,7 +66,8 @@ CP1_LEVEL = 3.5                   # Amendment 44 C-P1
 NS31, NS32, NS43, NS53 = "31_entangling_range", "32_squash", "43_new_arms", "53_pca_scaled"
 NS = {"a43": "55_rate_n5", "a45": "56_pca_common", "a44t": "57_pca_tune", "a44r": "58_pca_retuned",
       "a46t": "59_vqc_gain_tune", "a46": "60_vqc_gain", "a47t": "61_sine_elem_tune", "a47": "62_sine_elem",
-      "a49t": "63_bounded_tune", "a49": "64_bounded", "a52": "68_pca_pern"}
+      "a49t": "63_bounded_tune", "a49": "64_bounded", "a52": "68_pca_pern",
+      "a53": "69_learned_pern"}
 MAIN_BANK = {"backbone": "resnet18_l3", "imgsize": 28}
 MAIN_RATE = 1e-2                  # the study's rate: 31's VQC, and both arms of 53 in the main setting
 LR42 = "lr_selection_42_lr_new_arms.json"
@@ -682,6 +683,126 @@ def a52_evaluate(name, rows, rates):
     return ev
 
 
+# ================================================================== Amendment 53
+A53_N = (20, 100)                 # Amendment 43 covers n = 5 for the learned projection
+A53_TUNE_MAIN = "09_lr_selection" # the study's tuning runs (main; 10 October cache features, no bb, no img)
+
+
+def _per_n_means(rows, arm, S, n, bn=None):
+    """Mean validation AUC per rate over the 20 tuning cells of one arm, projection, setting and n."""
+    by = {}
+    for r in rows:
+        k = r["keys"]
+        if (k["arm"] != arm or int(k["regime"]) != n or int(k["dim"]) != 4 or not keys_in_setting(k, S)
+                or ((str(k.get("bn")) != bn) if bn else ("bn" in k))
+                or any(x in k for x in ("rank", "notanh", "lrq"))):
+            continue
+        if r.get("val_auc") is None:
+            raise SystemExit(f"{arm} n={n} {k['lr']}: a tuning run without validation AUC")
+        by.setdefault(f"{float(k['lr']):.0e}", []).append(float(r["val_auc"]))
+    if not by or any(len(v) != 20 for v in by.values()):
+        raise SystemExit(f"{S['name']} {arm} n={n}: cells per rate {[(a, len(v)) for a, v in by.items()]}")
+    return {lr: float(np.mean(v)) for lr, v in by.items()}
+
+
+def a53_table(ctx, rates):
+    """Amendment 52's rule for the learned projection at n = 20 and 100: per setting, arm (VQC, matched) and n,
+    the rate with the highest mean validation AUC over that n's 20 tuning cells in the setting's own tuning runs
+    (main: 09_lr_selection on the 10 October cache; an E-setting: its stage-3 tuning namespace). Where it
+    differs from the arm's pooled rate (the rate of its reported runs), the arm is re-run at that n
+    (69_learned_pern). Ties go to the first rate in sorted order."""
+    out = []
+    for name in SETTINGS:
+        S = setting(name, cache=(name == "main"))
+        rows = records(ctx, A53_TUNE_MAIN if name == "main" else S["tune"])
+        for arm in (VQC, MATCHED):
+            pooled = rates.learned(name, arm)
+            for n in A53_N:
+                m = _per_n_means(rows, arm, S, n)
+                pk = f"{pooled:.0e}"
+                if pk not in m:
+                    raise SystemExit(f"{name} {arm} n={n}: the pooled rate {pk} was not tried")
+                best = max(sorted(m), key=m.get)
+                out.append({"setting": name, "arm": arm, "n": n, "pooled": pooled, "pern": float(best),
+                            "differs": best != pk, "val_pooled": m[pk], "val_pern": m[best],
+                            "val_gain": m[best] - m[pk]})
+    return out
+
+
+def a53_predictions(table):
+    t = {(e["setting"], e["arm"], e["n"]): e for e in table}
+    out = {}
+    for name in SETTINGS:
+        for n in A53_N:
+            v, m = t[(name, VQC, n)], t[(name, MATCHED, n)]
+            if v["differs"] or m["differs"]:
+                out[f"{name} n={n}"] = {"vqc_gain": v["val_gain"], "matched_gain": m["val_gain"],
+                                        "predicted_sign": int(np.sign(v["val_gain"] - m["val_gain"]))}
+    return out
+
+
+def a53_load(rates):
+    return read_json(os.path.join(rates.root, "batch_a53t.json"), "Amendment 53's table (role Z53T)")["table"]
+
+
+def a53_pern_pred(arm, rate, name):
+    """The re-run's predicate. Main: the 10 October cache with 31's (VQC) or 32's (matched, --with-tanh, key
+    notanh=0) arguments, the rate only changed; an E-setting: the setting's bank, as its stage-3 runs."""
+    if name != "main":
+        return want(arm, rate, setting(name))
+    if arm == VQC:
+        return want(VQC, rate, setting("main", cache=True))
+    seeds = set(confirmatory_seeds())
+    return lambda k: (k["arm"] == MATCHED and str(k.get("notanh")) == "0" and rate_ok(k, "lrh", rate)
+                      and int(k["seed"]) in seeds and "bb" not in k and "img" not in k
+                      and not any(x in k for x in ("wd", "dropout", "fpen", "rank", "L", "as")))
+
+
+def a53_groups(name, rates, u):
+    """VQC - matched, learned projection, at n = 20 and 100 where either arm's per-n rate differs; dd as a43."""
+    t = {(e["setting"], e["arm"], e["n"]): e for e in a53_load(rates) if e["setting"] == name}
+    S = setting(name)
+
+    def pooled(arm):
+        if name == "main":
+            ns, pred = main_legacy(arm)
+            return view(ns, u), pred
+        return view(S["runs"], u), want(arm, rates.learned(name, arm), S)
+
+    def pern(arm, n):
+        e = t[(name, arm, n)]
+        return (view(NS["a53"], u), a53_pern_pred(arm, e["pern"], name)) if e["differs"] else pooled(arm)
+    out = {}
+    for n in A53_N:
+        if not (t[(name, VQC, n)]["differs"] or t[(name, MATCHED, n)]["differs"]):
+            continue
+        out[f"a53_{name.lower()}_n{n}"] = (
+            f"{name}: VQC - matched, learned projection, n = {n}; delta_1 per-n rates, delta_0 pooled, D = R",
+            "dd", {"a1": pern(VQC, n), "b1": pern(MATCHED, n), "a0": pooled(VQC), "b0": pooled(MATCHED)}, (n,))
+    return out
+
+
+def a53_evaluate(name, rows, rates):
+    pred = a53_predictions(a53_load(rates))
+    ev = {}
+    for g in sorted({r["analysis"] for r in rows}):
+        n = int(g.rsplit("_n", 1)[1])
+        d1, d0, R = (get(rows, g, o, n=n) for o in ("delta_1", "delta_0", "D"))
+        if not (d1 and d0 and R):
+            continue
+        same_side = ((np.sign(d1["estimate"]) == np.sign(d0["estimate"]))
+                     and (excludes0(d1) == excludes0(d0))
+                     and (not excludes0(d1) or (d1["ci_lo"] > 0) == (d0["ci_lo"] > 0)))
+        p = pred[f"{name} n={n}"]
+        ev[g] = {"delta_pern": d1, "delta_pooled": d0, "R": R,
+                 "reading": (f"{name} n = {n}: the result is robust to the rate rule" if same_side else
+                             f"{name} n = {n}: the result depends on the rate rule"),
+                 "P53": {"predicted_sign": p["predicted_sign"],
+                         "holds": (bool(np.sign(R["estimate"]) == p["predicted_sign"])
+                                   if p["predicted_sign"] != 0 else None)}}
+    return ev
+
+
 # ================================================================== Amendment 45
 def unscaled_side(name, arm, rates, u):
     """Unscaled frozen PCA: main 53 (bank); an E-setting, its own namespace (bn=pca)."""
@@ -732,11 +853,25 @@ def a45_evaluate(name, rows):
 
 
 # ================================================================== Amendment 46
+def tuned_side(name, arm, bn, rates, u):
+    """A frozen-PCA arm at its own tuned rate: Amendment 44 B's re-run (58_pca_retuned) at S44's selection.
+    Record of 23 December 2026: Amendment 46 compares arms each at its own tuned rate, as the study does
+    everywhere else; Amendment 39's runs (untuned rates) are reported beside."""
+    return view(NS["a44r"], u), want(arm, rates.batch(NS["a44t"], name, f"{arm}@{bn}"), setting(name), bn=bn)
+
+
 def a46p1_groups(name, rates, u):
+    """I with every arm at its tuned rate (primary; record of 23 December 2026), and as first written, on
+    Amendment 39's runs at their untuned rates (beside, descriptive)."""
     return {f"a46p1_{name.lower()}_I": (
-        f"{name}: I = (VQC scaled - unscaled) - (matched scaled - unscaled); D = I", "dd",
-        {"a1": scaled_side(name, VQC, rates, u), "b1": unscaled_side(name, VQC, rates, u),
-         "a0": scaled_side(name, MATCHED, rates, u), "b0": unscaled_side(name, MATCHED, rates, u)}, REGIMES)}
+                f"{name}: I = (VQC scaled - unscaled) - (matched scaled - unscaled), tuned rates; D = I", "dd",
+                {"a1": tuned_side(name, VQC, "pca_scaled", rates, u), "b1": tuned_side(name, VQC, "pca", rates, u),
+                 "a0": tuned_side(name, MATCHED, "pca_scaled", rates, u),
+                 "b0": tuned_side(name, MATCHED, "pca", rates, u)}, REGIMES),
+            f"a46p1_{name.lower()}_I_oldrates": (
+                f"{name}: I as first written, Amendment 39's runs (untuned rates); beside", "dd",
+                {"a1": scaled_side(name, VQC, rates, u), "b1": unscaled_side(name, VQC, rates, u),
+                 "a0": scaled_side(name, MATCHED, rates, u), "b0": unscaled_side(name, MATCHED, rates, u)}, REGIMES)}
 
 
 def a46p1_evaluate(name, rows):
@@ -745,7 +880,9 @@ def a46p1_evaluate(name, rows):
     if not (r and vqc):
         return {}
     established = excludes0(r) and np.sign(r["estimate"]) == np.sign(vqc["estimate"])
+    old = get(rows, f"a46p1_{name.lower()}_I_oldrates", "D")
     return {name: {"I": r, "vqc_scaling": vqc, "established": bool(established),
+                   "I_at_amendment_39_rates (beside)": old,
                    "reading": ("the VQC responds more to input scale than the matched head" if established
                                else "no difference in scale response is established")}}
 
@@ -754,10 +891,16 @@ def a46p3_groups(name, rates, u):
     S = setting(name)
     g_s = (view(NS["a46"], u), want(GAIN, rates.batch(NS["a46t"], name, f"{GAIN}@pca_scaled"), S, bn="pca_scaled"))
     g_u = (view(NS["a46"], u), want(GAIN, rates.batch(NS["a46t"], name, f"{GAIN}@pca"), S, bn="pca"))
+    # Record of 23 December 2026: the gain head is at its tuned rate, so the VQC it is compared with must be too
+    # (primary); the version first written, with Amendment 39's untuned VQC, is reported beside.
     return {f"a46p3_{name.lower()}_J": (
-        f"{name}: J = (gain scaled - gain unscaled) - (VQC scaled - VQC unscaled); D = J", "dd",
-        {"a1": g_s, "b1": g_u, "a0": scaled_side(name, VQC, rates, u), "b0": unscaled_side(name, VQC, rates, u)},
-        REGIMES)}
+                f"{name}: J = (gain scaled - gain unscaled) - (VQC scaled - VQC unscaled), tuned rates; D = J", "dd",
+                {"a1": g_s, "b1": g_u, "a0": tuned_side(name, VQC, "pca_scaled", rates, u),
+                 "b0": tuned_side(name, VQC, "pca", rates, u)}, REGIMES),
+            f"a46p3_{name.lower()}_J_oldrates": (
+                f"{name}: J as first written, the VQC from Amendment 39's runs (untuned rates); beside", "dd",
+                {"a1": g_s, "b1": g_u, "a0": scaled_side(name, VQC, rates, u), "b0": unscaled_side(name, VQC, rates, u)},
+                REGIMES)}
 
 
 def a46p3_evaluate(name, rows, part1):
@@ -767,7 +910,8 @@ def a46p3_evaluate(name, rows, part1):
         return {}
     est = bool(part1.get(name, {}).get("established"))
     hp2 = bool(excludes0(J) and np.sign(J["estimate"]) == -np.sign(vqc["estimate"]))
-    e = {"J": J, "vqc_scaling": vqc, "part1_established": est}
+    e = {"J": J, "vqc_scaling": vqc, "part1_established": est,
+         "J_at_amendment_39_rates (beside)": get(rows, f"a46p3_{name.lower()}_J_oldrates", "D")}
     if est:
         e["H-P2"] = "HOLDS" if hp2 else "FAILS"
         e["reading_if_H-P1_also_holds"] = ("the VQC's larger response to input scale is explained, at least in part, "
@@ -977,13 +1121,14 @@ def clinical_family(ctx, groups, B, workers, cache_dir):
 
 # ================================================================== main
 FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a44r": a44r_groups, "a45": a45_groups, "a46p1": a46p1_groups,
-            "a46p3": a46p3_groups, "a47": a47_groups, "a49a": a49a_groups, "a52": a52_groups}
+            "a46p3": a46p3_groups, "a47": a47_groups, "a49a": a49a_groups, "a52": a52_groups,
+            "a53": a53_groups}
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--family", required=True,
-                    choices=sorted(FAMILIES) + ["a44b", "a44c", "a49b", "a52t"])
+                    choices=sorted(FAMILIES) + ["a44b", "a44c", "a49b", "a52t", "a53t"])
     ap.add_argument("--setting", default=None, choices=SETTINGS)
     ap.add_argument("--selection-dir", required=True)
     ap.add_argument("--cache-dir", default=None)
@@ -1024,6 +1169,16 @@ def main():
         print(f"  re-runs (68_pca_pern): {len(reruns)} label-n cells ({q} VQC, {len(reruns) - q} matched), "
               f"{len(reruns) * SEEDS * 4} runs")
         result.update(table=table, reruns=reruns, predictions=a52_predictions(table))
+    elif args.family == "a53t":
+        table = a53_table(ctx, rates)
+        reruns = [e for e in table if e["differs"]]
+        for e in table:
+            print(f"  {e['setting']:5s} {e['arm']:24s} n={e['n']:<3d} pooled {e['pooled']:.0e} per-n {e['pern']:.0e}"
+                  f"  val gain {e['val_gain']:+.4f}{'  RE-RUN' if e['differs'] else ''}")
+        q = sum(1 for e in reruns if e["arm"] == VQC)
+        print(f"  re-runs (69_learned_pern): {len(reruns)} arm-n cells ({q} VQC, {len(reruns) - q} matched), "
+              f"{len(reruns) * SEEDS * 4} runs")
+        result.update(table=table, reruns=reruns, predictions=a53_predictions(table))
     elif args.family == "a44c":
         v = a44c_verdicts(args.sat_dir or os.path.join(root, "saturation"))
         for name, e in v.items():
@@ -1059,6 +1214,8 @@ def main():
             ev = a44r_evaluate(args.setting, rows)
         elif args.family == "a52":
             ev = a52_evaluate(args.setting, rows, rates)
+        elif args.family == "a53":
+            ev = a53_evaluate(args.setting, rows, rates)
         elif args.family == "a46p1":
             ev = a46p1_evaluate(args.setting, rows)
         elif args.family == "a46p3":

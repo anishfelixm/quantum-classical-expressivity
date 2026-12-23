@@ -94,11 +94,17 @@ def sources(mode, name, rates):
                 ns, pred = S["runs"], ab.want(arm, rates.learned(name, arm), S)
             out.append((arm, ns, pred, (5, 100)))
     elif mode == "gain":
-        out.append(("scaled", ab.NS53, ab.want(MATCHED, rates.pca(name, MATCHED), S, bn="pca_scaled"), (5,)))
+        # Record of 23 December 2026: the matched head at its tuned rate (58_pca_retuned, S44's selection) is the
+        # primary H-P1; Amendment 39's runs (untuned rates; at 1e-3 a hundred steps barely move fc.weight from its
+        # initialisation) are reported beside under the tags *_old.
+        for tag, bn in (("scaled", "pca_scaled"), ("unscaled", "pca")):
+            ns, pred = ab.tuned_side(name, MATCHED, bn, rates, False)
+            out.append((tag, ns, pred, (5,)))
+        out.append(("scaled_old", ab.NS53, ab.want(MATCHED, rates.pca(name, MATCHED), S, bn="pca_scaled"), (5,)))
         if name == "main":
-            out.append(("unscaled", ab.NS53, ab.want(MATCHED, ab.MAIN_RATE, S, bn="pca"), (5,)))
+            out.append(("unscaled_old", ab.NS53, ab.want(MATCHED, ab.MAIN_RATE, S, bn="pca"), (5,)))
         else:
-            out.append(("unscaled", S["runs"], ab.want(MATCHED, rates.pca(name, MATCHED), S, bn="pca"), (5,)))
+            out.append(("unscaled_old", S["runs"], ab.want(MATCHED, rates.pca(name, MATCHED), S, bn="pca"), (5,)))
     return out
 
 
@@ -246,7 +252,7 @@ def load_mode(out_dir, mode, name):
 
 
 # Runs each mode must hold per setting before its summary counts it (4 datasets x 40 seeds x n x sides).
-EXPECTED = {"closed-form": 4 * 40 * 2, "gain": 4 * 40 * 2, "fit-gap": 4 * 40 * 2 * len(FIT_ARMS)}
+EXPECTED = {"closed-form": 4 * 40 * 2, "gain": 4 * 40 * 2 * 2, "fit-gap": 4 * 40 * 2 * len(FIT_ARMS)}
 
 
 def complete(entries, mode, name):
@@ -287,11 +293,19 @@ def summary_closed_form(entries):
 
 
 def summary_gain(name, entries, rng):
+    """H-P1 at the tuned rates (primary; record of 23 December 2026), and at Amendment 39's rates beside."""
     refuse_if_bad(entries, f"gain {name}")
     t = table(entries, "gain")
+    out = _gain_stat(name, t, "scaled", "unscaled", rng)
+    if any(k[0] == "scaled_old" for k in t):
+        out["at_amendment_39_rates (beside)"] = _gain_stat(name, t, "scaled_old", "unscaled_old", rng)
+    return out
+
+
+def _gain_stat(name, t, ts, tu, rng):
     dsets = sorted({d for (_, d, _) in t})
-    seeds = sorted(t[("scaled", dsets[0], "5")])
-    L = np.array([[np.log(t[("scaled", d, "5")][s] / t[("unscaled", d, "5")][s]) for d in dsets] for s in seeds])
+    seeds = sorted(t[(ts, dsets[0], "5")])
+    L = np.array([[np.log(t[(ts, d, "5")][s] / t[(tu, d, "5")][s]) for d in dsets] for s in seeds])
     per_seed = L.mean(1)
     obs = float(per_seed.mean())
     reps = [per_seed[rng.integers(0, len(seeds), len(seeds))].mean() for _ in range(B)]

@@ -795,3 +795,117 @@ def test_a52_registered_and_in_the_notebook():
     assert 'fam("a52", SETTINGS)' in c8 and "--family a52t" in c8
     plan = open(os.path.join(HERE, "..", "docs", "analysis_plan.md")).read()
     assert "## Amendment 52" in plan and "**P52**" in plan
+
+
+# ------------------------------------------------------------------ record of 23 December: Amendment 46 at tuned rates
+class _Rates46:
+    root = "/nonexistent"
+
+    def batch(self, ns, name, label):
+        return {"quantum_vqc": 1.0, "matched_param_fullrank": 1e-1, "quantum_vqc_gain": 3e-1}[label.split("@")[0]]
+
+    def pca(self, name, arm):
+        return 1e-2 if name == "main" else 1e-3
+
+    def stage3(self, S):
+        return {"quantum_vqc": 1e-3, "matched_param_fullrank": 1e-3}
+
+
+def test_a46_primary_sides_are_the_retuned_runs_and_the_old_ones_beside():
+    r = _Rates46()
+    g1 = ab.a46p1_groups("E5", r, False)
+    prim, old = g1["a46p1_e5_I"][2], g1["a46p1_e5_I_oldrates"][2]
+    assert {v[0] for v in prim.values()} == {"58_pca_retuned"}
+    assert prim["a1"][0] == "58_pca_retuned" and old["a1"][0] == "53_pca_scaled"
+    k = dict(arm="quantum_vqc", seed=42, lrh="1e+00", lrq="1e+00", bn="pca_scaled", bb="densenet121", img=224)
+    assert prim["a1"][1](k) and not prim["a1"][1](dict(k, lrh="1e-03", lrq="1e-03"))
+    g3 = ab.a46p3_groups("E5", r, False)
+    j = g3["a46p3_e5_J"][2]
+    assert j["a1"][0] == "60_vqc_gain" and j["a0"][0] == "58_pca_retuned" and j["b0"][0] == "58_pca_retuned"
+    assert g3["a46p3_e5_J_oldrates"][2]["a0"][0] == "53_pca_scaled"
+
+
+def test_a46_gain_rebuild_reads_the_retuned_matched_runs_first():
+    src = br.sources("gain", "E5", _Rates46())
+    tags = [(t, ns) for t, ns, _, _ in src]
+    assert tags[:2] == [("scaled", "58_pca_retuned"), ("unscaled", "58_pca_retuned")]
+    assert [t for t, _ in tags[2:]] == ["scaled_old", "unscaled_old"] and br.EXPECTED["gain"] == 640
+
+
+def test_a46_h_p1_primary_and_beside(monkeypatch):
+    rng = np.random.default_rng(1)
+    e = []
+    for tag, ratio in (("scaled", 0.5), ("unscaled", 1.0), ("scaled_old", 1.0), ("unscaled_old", 1.0)):
+        for d in ("breastmnist", "pneumoniamnist", "bloodmnist", "pathmnist"):
+            for s in range(40):
+                e.append({"tag": tag, "arm": ab.MATCHED, "dataset": d, "regime": "5", "seed": s,
+                          "gain": ratio * (1 + 0.01 * rng.standard_normal()), "status": "ok"})
+    out = br.summary_gain("main", e, np.random.default_rng(2))
+    assert out["H-P1"] == "HOLDS" and out["at_amendment_39_rates (beside)"]["H-P1"] == "FAILS"
+
+
+# ------------------------------------------------------------------ Amendment 53: learned projection, n = 20, 100
+def test_a53_table_and_groups(monkeypatch, tmp_path):
+    def rows_for(name, curves):
+        S = ab.setting(name, cache=(name == "main"))
+        out = []
+        for arm, cv in curves.items():
+            for n, c in cv.items():
+                for lr, v in c.items():
+                    for d in ("breastmnist", "pneumoniamnist", "bloodmnist", "pathmnist"):
+                        for sd in (90001, 90002, 90003, 90004, 90005):
+                            k = dict(dataset=d, regime=n, dim=4, seed=sd, arm=arm, lr=f"{lr:.0e}")
+                            if S["backbone"]:
+                                k["bb"] = S["backbone"]
+                            if S["imgsize"]:
+                                k["img"] = S["imgsize"]
+                            out.append({"keys": k, "val_auc": v})
+        return out
+    import config
+    flat = {n: {1e-3: 0.7, 1e-2: 0.7} for n in (5, 20, 100)}
+    for name in ab.SETTINGS:
+        ns = ab.A53_TUNE_MAIN if name == "main" else config.STAGE3_SETTINGS[name]["tune"]
+        cv = {ab.VQC: dict(flat), ab.MATCHED: dict(flat)}
+        if name == "main":
+            cv[ab.MATCHED] = {**flat, 100: {1e-3: 0.8, 1e-2: 0.7}}
+        monkeypatch.setitem(ab._SHARDS, ns, rows_for(name, cv))
+
+    class R:
+        root = str(tmp_path)
+
+        def learned(self, name, arm):
+            return 1e-2
+    t = ab.a53_table(None, R())
+    hit = [e for e in t if e["differs"]]
+    assert [(e["setting"], e["arm"], e["n"], e["pern"]) for e in hit] == [("main", ab.MATCHED, 100, 1e-3)]
+    assert ab.a53_predictions(t) == {"main n=100": {"vqc_gain": 0.0, "matched_gain": hit[0]["val_gain"],
+                                                    "predicted_sign": -1}}
+    json.dump({"table": t}, open(tmp_path / "batch_a53t.json", "w"))
+    g = ab.a53_groups("main", R(), False)
+    assert list(g) == ["a53_main_n100"]
+    sides = g["a53_main_n100"][2]
+    assert sides["b1"][0] == "69_learned_pern" and sides["a1"][0] == "31_entangling_range"
+    assert sides["b0"][0] == "32_squash"
+    k = dict(arm=ab.MATCHED, seed=42, lrh="1e-03", notanh="0", regime=100)
+    assert sides["b1"][1](k) and not sides["b1"][1](dict(k, notanh="1")) and not sides["b1"][1](dict(k, bb="x"))
+    assert ab.a53_groups("E1", R(), False) == {}
+
+
+def test_a53_and_a46_in_the_notebook():
+    rp = importlib.import_module("replay")
+    bu = importlib.import_module("build_unclipped_view")
+    assert rp.SOURCES["69_learned_pern"] == rp.SCRIPT_01 and "69_learned_pern" in rp.CROSS_DEVICE
+    assert "69_learned_pern" in bu.SOURCES and ab.NS["a53"] == "69_learned_pern" and "a53" in ab.FAMILIES
+    nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
+    c1, c3, c8 = ("".join(nb["cells"][i]["source"]) for i in (1, 3, 8))
+    assert 'LPERN_NS = "69_learned_pern"' in c1 and '"53": LPERN_NS' in c1 and '"R53Q", "R53C"' in c1
+    assert '"Z53T", "Z53",' in c1
+    assert '"## Amendment 53" in plan' in c3 and '"Z46A", "Z46B"' in c3
+    assert 'extra=" --with-tanh" if (m and r["arm"] == MATCHED) else ""' in c8
+    assert 'complete(RUNS["44"]); views(RUNS["44"])\n        fam("a46p1", SETTINGS)' in c8
+    assert "_n{'-'.join(regimes) if len(regimes) < 5 else 'all'}" in c8
+
+
+def test_plan_has_the_a46_record_and_amendment_53():
+    plan = open(os.path.join(HERE, "..", "docs", "analysis_plan.md")).read()
+    assert "Amendment 46 on the re-tuned runs" in plan and "## Amendment 53" in plan and "**P53:**" in plan
