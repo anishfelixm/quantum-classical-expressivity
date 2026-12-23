@@ -80,7 +80,8 @@ SOURCES = ("31_entangling_range", "32_squash", "34_lr_inherited",
            "58_pca_retuned", "59_vqc_gain_tune", "60_vqc_gain",
            "61_sine_elem_tune", "62_sine_elem", "63_bounded_tune", "64_bounded",
            "65_rate_probe",                                      # 65: Amendment 50
-           "67_group_rates")                                     # 67: Amendment 51 B
+           "67_group_rates",                                     # 67: Amendment 51 B
+           "68_pca_pern")                                        # 68: Amendment 52
 NO_PREDICTIONS = ("34_lr_inherited", "35_lr_nosquash",   # tuning runs store none (09_lr_selection.py)
                   "38_lr_fourier_nosquash",
                   "40_reg_tuning", "42_lr_new_arms",     # Amendment 33 tuning runs store none either

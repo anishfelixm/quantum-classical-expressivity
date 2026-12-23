@@ -66,7 +66,7 @@ CP1_LEVEL = 3.5                   # Amendment 44 C-P1
 NS31, NS32, NS43, NS53 = "31_entangling_range", "32_squash", "43_new_arms", "53_pca_scaled"
 NS = {"a43": "55_rate_n5", "a45": "56_pca_common", "a44t": "57_pca_tune", "a44r": "58_pca_retuned",
       "a46t": "59_vqc_gain_tune", "a46": "60_vqc_gain", "a47t": "61_sine_elem_tune", "a47": "62_sine_elem",
-      "a49t": "63_bounded_tune", "a49": "64_bounded"}
+      "a49t": "63_bounded_tune", "a49": "64_bounded", "a52": "68_pca_pern"}
 MAIN_BANK = {"backbone": "resnet18_l3", "imgsize": 28}
 MAIN_RATE = 1e-2                  # the study's rate: 31's VQC, and both arms of 53 in the main setting
 LR42 = "lr_selection_42_lr_new_arms.json"
@@ -568,6 +568,120 @@ def a44r_evaluate(name, rows):
                    "lower bound > 0", "note": "Amendment 39's verdict and wording are unchanged (Amendment 44 B)"}}
 
 
+# ================================================================== Amendment 52
+A52_N = (5, 20, 100)              # the tuned n: the only n with a per-n validation optimum
+
+
+def a52_table(ctx, rates):
+    """Amendment 52's rule, computed from 57_pca_tune before any of its runs: for every Amendment 44 B label and
+    tuned n, the rate with the highest mean validation AUC over that n's 20 tuning cells (4 datasets x 5 tuning
+    seeds), among every rate tried for the label. Where it differs from the pooled selection (S44's, the rate
+    of 58_pca_retuned) the label is re-run at that n at its per-n rate (68_pca_pern). The validation gain of the
+    per-n rate over the pooled one is kept: it fixes P52's predicted sign before any run (as part D did for
+    Amendment 43). Ties go to the first rate in sorted order of the key, so the table is deterministic."""
+    rows = records(ctx, NS["a44t"])
+    out = []
+    for name in SETTINGS:
+        S = setting(name)
+        for label in A44B_LABELS:
+            arm, bn = label.split("@")
+            pooled = rates.batch(NS["a44t"], name, label)
+            for n in A52_N:
+                by = {}
+                for r in rows:
+                    k = r["keys"]
+                    if (k["arm"] != arm or str(k.get("bn")) != bn or int(k["regime"]) != n or int(k["dim"]) != 4
+                            or not keys_in_setting(k, S) or any(x in k for x in ("rank", "notanh", "lrq"))):
+                        continue
+                    if r.get("val_auc") is None:
+                        raise SystemExit(f"{name} {label} n={n} {k['lr']}: a tuning run without validation AUC")
+                    by.setdefault(f"{float(k['lr']):.0e}", []).append(float(r["val_auc"]))
+                if not by or any(len(v) != 20 for v in by.values()):
+                    raise SystemExit(f"{name} {label} n={n}: cells per rate {[(a, len(v)) for a, v in by.items()]}")
+                m = {lr: float(np.mean(v)) for lr, v in by.items()}
+                pk = f"{pooled:.0e}"
+                if pk not in m:
+                    raise SystemExit(f"{name} {label} n={n}: the pooled rate {pk} was not tried")
+                best = max(sorted(m), key=m.get)
+                out.append({"setting": name, "arm": arm, "bn": bn, "n": n, "pooled": pooled, "pern": float(best),
+                            "differs": best != pk, "val_pooled": m[pk], "val_pern": m[best],
+                            "val_gain": m[best] - m[pk]})
+    return out
+
+
+def a52_predictions(table):
+    """P52 per (setting, projection, n) where either arm's rate changes: the sign of R (VQC - matched with per-n
+    rates, minus with pooled rates) is the sign of the VQC's validation gain minus the matched head's."""
+    t = {(e["setting"], e["arm"], e["bn"], e["n"]): e for e in table}
+    out = {}
+    for name in SETTINGS:
+        for bn in ("pca", "pca_scaled", "pca_common"):
+            for n in A52_N:
+                v, m = t[(name, VQC, bn, n)], t[(name, MATCHED, bn, n)]
+                if not (v["differs"] or m["differs"]):
+                    continue
+                g = v["val_gain"] - m["val_gain"]
+                out[f"{name} {bn} n={n}"] = {"vqc_gain": v["val_gain"], "matched_gain": m["val_gain"],
+                                             "predicted_sign": int(np.sign(g))}
+    return out
+
+
+def a52_load(rates):
+    p = os.path.join(rates.root, "batch_a52t.json")
+    return read_json(p, "Amendment 52's table (role Z52T)")["table"]
+
+
+def a52_groups(name, rates, u):
+    """VQC - matched at each tuned n where either arm's per-n rate differs from its pooled one, as dd:
+    delta_1 with per-n rates (68_pca_pern for a changed arm, 58_pca_retuned for an unchanged one), delta_0
+    with the pooled rates (58_pca_retuned), D = R. One group per projection and n."""
+    t = {(e["setting"], e["arm"], e["bn"], e["n"]): e for e in a52_load(rates) if e["setting"] == name}
+    S = setting(name)
+
+    def pooled(arm, bn, n):
+        return view(NS["a44r"], u), want(arm, t[(name, arm, bn, n)]["pooled"], S, bn=bn)
+
+    def pern(arm, bn, n):
+        e = t[(name, arm, bn, n)]
+        if not e["differs"]:
+            return pooled(arm, bn, n)
+        return view(NS["a52"], u), want(arm, e["pern"], S, bn=bn)
+    out = {}
+    for bn in ("pca", "pca_scaled", "pca_common"):
+        for n in A52_N:
+            if not (t[(name, VQC, bn, n)]["differs"] or t[(name, MATCHED, bn, n)]["differs"]):
+                continue                                  # neither rate changes: R is 0 by construction
+            out[f"a52_{name.lower()}_{bn}_n{n}"] = (
+                f"{name}: VQC - matched, {bn}, n = {n}; delta_1 per-n rates, delta_0 pooled rates, D = R",
+                "dd", {"a1": pern(VQC, bn, n), "b1": pern(MATCHED, bn, n),
+                       "a0": pooled(VQC, bn, n), "b0": pooled(MATCHED, bn, n)}, (n,))
+    return out
+
+
+def a52_evaluate(name, rows, rates):
+    """Amendment 43's reading at each n (robust / depends), and P52's sign."""
+    pred = a52_predictions(a52_load(rates))
+    ev = {}
+    for g in sorted({r["analysis"] for r in rows}):
+        _, _, rest = g.split("_", 2)
+        bn, n = rest.rsplit("_n", 1)
+        n = int(n)
+        d1, d0, R = (get(rows, g, o, n=n) for o in ("delta_1", "delta_0", "D"))
+        if not (d1 and d0 and R):
+            continue
+        same_side = ((np.sign(d1["estimate"]) == np.sign(d0["estimate"]))
+                     and (excludes0(d1) == excludes0(d0))
+                     and (not excludes0(d1) or (d1["ci_lo"] > 0) == (d0["ci_lo"] > 0)))
+        p = pred[f"{name} {bn} n={n}"]
+        ev[g] = {"delta_pern": d1, "delta_pooled": d0, "R": R,
+                 "reading": (f"{name} {bn} n = {n}: the result is robust to the rate rule" if same_side else
+                             f"{name} {bn} n = {n}: the result depends on the rate rule"),
+                 "P52": {"predicted_sign": p["predicted_sign"],
+                         "holds": (bool(np.sign(R["estimate"]) == p["predicted_sign"])
+                                   if p["predicted_sign"] != 0 else None)}}
+    return ev
+
+
 # ================================================================== Amendment 45
 def unscaled_side(name, arm, rates, u):
     """Unscaled frozen PCA: main 53 (bank); an E-setting, its own namespace (bn=pca)."""
@@ -863,13 +977,13 @@ def clinical_family(ctx, groups, B, workers, cache_dir):
 
 # ================================================================== main
 FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a44r": a44r_groups, "a45": a45_groups, "a46p1": a46p1_groups,
-            "a46p3": a46p3_groups, "a47": a47_groups, "a49a": a49a_groups}
+            "a46p3": a46p3_groups, "a47": a47_groups, "a49a": a49a_groups, "a52": a52_groups}
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--family", required=True,
-                    choices=sorted(FAMILIES) + ["a44b", "a44c", "a49b"])
+                    choices=sorted(FAMILIES) + ["a44b", "a44c", "a49b", "a52t"])
     ap.add_argument("--setting", default=None, choices=SETTINGS)
     ap.add_argument("--selection-dir", required=True)
     ap.add_argument("--cache-dir", default=None)
@@ -900,6 +1014,16 @@ def main():
             print(f"  {key:44s} selected {e['selected']:.0e}  used {e['used']:.0e}  B-P1 {e['B-P1']}")
         result.update(verdicts=v, reruns=reruns)
         print(f"  re-runs needed (58_pca_retuned): {len(reruns)}")
+    elif args.family == "a52t":
+        table = a52_table(ctx, rates)
+        reruns = [e for e in table if e["differs"]]
+        for e in table:
+            print(f"  {e['setting']:5s} {e['arm']}@{e['bn']:12s} n={e['n']:<3d} pooled {e['pooled']:.0e} "
+                  f"per-n {e['pern']:.0e}  val gain {e['val_gain']:+.4f}{'  RE-RUN' if e['differs'] else ''}")
+        q = sum(1 for e in reruns if e["arm"] == VQC)
+        print(f"  re-runs (68_pca_pern): {len(reruns)} label-n cells ({q} VQC, {len(reruns) - q} matched), "
+              f"{len(reruns) * SEEDS * 4} runs")
+        result.update(table=table, reruns=reruns, predictions=a52_predictions(table))
     elif args.family == "a44c":
         v = a44c_verdicts(args.sat_dir or os.path.join(root, "saturation"))
         for name, e in v.items():
@@ -933,6 +1057,8 @@ def main():
             ev = a45_evaluate(args.setting, rows)
         elif args.family == "a44r":
             ev = a44r_evaluate(args.setting, rows)
+        elif args.family == "a52":
+            ev = a52_evaluate(args.setting, rows, rates)
         elif args.family == "a46p1":
             ev = a46p1_evaluate(args.setting, rows)
         elif args.family == "a46p3":

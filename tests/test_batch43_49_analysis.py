@@ -699,3 +699,99 @@ def test_plan_has_amendment_51():
     a = plan[plan.index("## Amendment 51"):]
     assert "at least 25%" in a and "PATIENCE 200" in a and "test AUC of the validation-selected checkpoint" in a
     assert a51.BINDS == 0.25 and a51.LAST == 10 and a51.CAP == 100 and a51.MIN_GAIN == 0.005
+
+
+# ------------------------------------------------------------------ Amendment 52: per-n rates, frozen projection
+class _Rates52:
+    def __init__(self, root, pooled):
+        self.root, self._p = root, pooled
+
+    def batch(self, ns, name, label):
+        return self._p[(name, label)]
+
+
+def _tune_rows(name, label, curves):
+    """curves: n -> {rate: val}; 20 cells per rate and n."""
+    arm, bn = label.split("@")
+    S = ab.setting(name)
+    rows = []
+    for n, c in curves.items():
+        for lr, v in c.items():
+            for d in ("breastmnist", "pneumoniamnist", "bloodmnist", "pathmnist"):
+                for sd in (90001, 90002, 90003, 90004, 90005):
+                    k = dict(dataset=d, regime=n, dim=4, seed=sd, arm=arm, lr=f"{lr:.0e}", bn=bn)
+                    if S["backbone"]:
+                        k["bb"] = S["backbone"]
+                    if S["imgsize"]:
+                        k["img"] = S["imgsize"]
+                    rows.append({"keys": k, "val_auc": v})
+    return rows
+
+
+def _a52_ctx(monkeypatch, rows):
+    monkeypatch.setitem(ab._SHARDS, ab.NS["a44t"], rows)
+
+
+def test_a52_table_picks_the_per_n_best_and_marks_changes(monkeypatch, tmp_path):
+    rows, pooled = [], {}
+    flat = {lr: 0.7 for lr in (1e-2, 1e-1)}
+    for name in ab.SETTINGS:
+        for label in ab.A44B_LABELS:
+            pooled[(name, label)] = 1e-1
+            curves = {n: dict(flat) for n in (5, 20, 100)}
+            if (name, label) == ("E1", "quantum_vqc@pca"):
+                curves[100] = {1e-2: 0.9, 1e-1: 0.8}                  # the n = 100 optimum is lower
+                curves[5] = {1e-2: 0.80, 1e-1: 0.80}                  # a tie: the first in sorted order
+            rows += _tune_rows(name, label, curves)
+    _a52_ctx(monkeypatch, rows)
+    t = ab.a52_table(None, _Rates52(str(tmp_path), pooled))
+    e = {(x["setting"], x["arm"], x["bn"], x["n"]): x for x in t}
+    hit = e[("E1", ab.VQC, "pca", 100)]
+    assert hit["differs"] and hit["pern"] == 1e-2 and abs(hit["val_gain"] - 0.1) < 1e-12
+    assert e[("E1", ab.VQC, "pca", 5)]["pern"] == 1e-1 and not e[("E1", ab.VQC, "pca", 5)]["differs"]
+    assert sum(x["differs"] for x in t) == 1
+    p = ab.a52_predictions(t)
+    assert p == {"E1 pca n=100": {"vqc_gain": hit["val_gain"], "matched_gain": 0.0, "predicted_sign": 1}}
+
+
+def test_a52_table_stops_on_missing_cells(monkeypatch, tmp_path):
+    rows = _tune_rows("main", "quantum_vqc@pca", {5: {1e-1: 0.7}})[:-1]
+    _a52_ctx(monkeypatch, rows)
+    with pytest.raises(SystemExit):
+        ab.a52_table(None, _Rates52(str(tmp_path), {(n, l): 1e-1 for n in ab.SETTINGS for l in ab.A44B_LABELS}))
+
+
+def test_a52_groups_swap_only_changed_arms(tmp_path):
+    table = []
+    for name in ab.SETTINGS:
+        for arm in (ab.VQC, ab.MATCHED):
+            for bn in ("pca", "pca_scaled", "pca_common"):
+                for n in ab.A52_N:
+                    ch = (name, arm, bn, n) == ("E5", ab.MATCHED, "pca_common", 5)
+                    table.append({"setting": name, "arm": arm, "bn": bn, "n": n, "pooled": 1e-1,
+                                  "pern": 3e-1 if ch else 1e-1, "differs": ch, "val_gain": 0.02 if ch else 0.0})
+    json.dump({"table": table}, open(tmp_path / "batch_a52t.json", "w"))
+    r = _Rates52(str(tmp_path), {})
+    g = ab.a52_groups("E5", r, False)
+    assert list(g) == ["a52_e5_pca_common_n5"]
+    sides, regimes = g["a52_e5_pca_common_n5"][2], g["a52_e5_pca_common_n5"][3]
+    assert regimes == (5,) and sides["b1"][0] == "68_pca_pern" and sides["a1"][0] == "58_pca_retuned"
+    assert sides["a0"][0] == sides["b0"][0] == "58_pca_retuned"
+    assert ab.a52_groups("E2", r, False) == {}
+    assert ab.a52_predictions(table)["E5 pca_common n=5"]["predicted_sign"] == -1   # the matched head gains
+
+
+def test_a52_registered_and_in_the_notebook():
+    rp = importlib.import_module("replay")
+    bu = importlib.import_module("build_unclipped_view")
+    assert rp.SOURCES["68_pca_pern"] == rp.SCRIPT_01 and "68_pca_pern" in rp.CROSS_DEVICE and "68_pca_pern" in bu.SOURCES
+    assert ab.NS["a52"] == "68_pca_pern" and "a52" in ab.FAMILIES
+    nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
+    c1, c3, c8 = ("".join(nb["cells"][i]["source"]) for i in (1, 3, 8))
+    assert 'PERN_NS = "68_pca_pern"' in c1 and '"52": PERN_NS' in c1 and '"R52Q", "R52C"' in c1
+    assert '"Z52T", "Z52",' in c1.split("ANY_CPU")[1].splitlines()[0]
+    assert '"## Amendment 52" in plan' in c3
+    assert 'add(r["arm"], r["setting"], float(r["pern"]), [str(r["n"])], bn=r["bn"])' in c8
+    assert 'fam("a52", SETTINGS)' in c8 and "--family a52t" in c8
+    plan = open(os.path.join(HERE, "..", "docs", "analysis_plan.md")).read()
+    assert "## Amendment 52" in plan and "**P52**" in plan
