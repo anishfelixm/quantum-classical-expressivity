@@ -511,6 +511,63 @@ def a44c_verdicts(sat_dir):
     return out
 
 
+# ================================================================== Amendment 44 B: the re-runs, reported beside
+def a44r_groups(name, rates, u):
+    """Amendment 44 B's reading: where B-P1 fails, the arm is re-run at its selected rate (58_pca_retuned) and
+    Amendment 39's and 45's contrasts are reported again, beside the original, as a sensitivity analysis.
+    Every contrast that has a re-run arm on a side is recomputed with that side replaced by its re-run; the other
+    side stays the run the original contrast used. Contrasts with no re-run side are left out (they equal the
+    original). No prediction is re-scored and no wording changes; S-P1's criterion is printed beside, descriptive.
+
+    Contrasts (as the originals): Amendment 39 - VQC - matched under pca_scaled (every setting) and under pca
+    (main), and each arm's pca_scaled - pca; Amendment 45 - pca_scaled - pca_common, pca_common - pca, and
+    VQC - matched under pca_common. Also VQC - matched under pca in the E-settings (Amendment 33 G-P1's frozen-PCA
+    contrast, whose arms are the same runs; record of 23 December 2026)."""
+    _, reruns = a44b_verdicts(rates)
+    rr = {(r["setting"], r["arm"], r["bn"]): float(r["rate"]) for r in reruns}
+    S = setting(name)
+
+    def side(arm, bn):
+        if (name, arm, bn) in rr:
+            return view(NS["a44r"], u), want(arm, rr[(name, arm, bn)], S, bn=bn), True
+        if bn == "pca":
+            v = unscaled_side(name, arm, rates, u)
+        elif bn == "pca_scaled":
+            v = scaled_side(name, arm, rates, u)
+        else:
+            v = common_side(name, arm, rates, u)
+        return v[0], v[1], False
+
+    pairs = [("vqc_vs_matched_scaled", "VQC - matched, pca_scaled (A39)", (VQC, "pca_scaled"), (MATCHED, "pca_scaled")),
+             ("vqc_vs_matched_unscaled", "VQC - matched, pca (A39 main; A33 G-P1 in an E-setting)",
+              (VQC, "pca"), (MATCHED, "pca")),
+             ("vqc_scaling", "VQC pca_scaled - pca (A39)", (VQC, "pca_scaled"), (VQC, "pca")),
+             ("mat_scaling", "matched pca_scaled - pca (A39)", (MATCHED, "pca_scaled"), (MATCHED, "pca")),
+             ("vqc_vs_matched_common", "VQC - matched, pca_common (A45)", (VQC, "pca_common"), (MATCHED, "pca_common"))]
+    for arm, tag in ((VQC, "vqc"), (MATCHED, "mat")):
+        pairs += [(f"{tag}_equalisation", f"{tag}: pca_scaled - pca_common (A45)", (arm, "pca_scaled"), (arm, "pca_common")),
+                  (f"{tag}_size", f"{tag}: pca_common - pca (A45)", (arm, "pca_common"), (arm, "pca"))]
+    g = {}
+    for short, label, a, b in pairs:
+        sa, sb = side(*a), side(*b)
+        if not (sa[2] or sb[2]):
+            continue
+        g[f"a44r_{name.lower()}_{short}"] = (
+            f"{name}: {label}; re-run side(s): " + ", ".join(f"{x[0]} {x[1]}" for x, y in ((a, sa), (b, sb)) if y[2]),
+            "diff", {"a": sa[:2], "b": sb[:2]}, REGIMES)
+    return g
+
+
+def a44r_evaluate(name, rows):
+    """Descriptive: S-P1's criterion (lower bound <= 0 at n = 5) on the re-run version; nothing is re-scored."""
+    r = get(rows, f"a44r_{name.lower()}_vqc_vs_matched_scaled", "delta")
+    if not r:
+        return {}
+    return {name: {"vqc_vs_matched_scaled_retuned": r,
+                   "S-P1 criterion on the re-run (descriptive)": "lower bound <= 0" if r["ci_lo"] <= 0 else
+                   "lower bound > 0", "note": "Amendment 39's verdict and wording are unchanged (Amendment 44 B)"}}
+
+
 # ================================================================== Amendment 45
 def unscaled_side(name, arm, rates, u):
     """Unscaled frozen PCA: main 53 (bank); an E-setting, its own namespace (bn=pca)."""
@@ -805,7 +862,7 @@ def clinical_family(ctx, groups, B, workers, cache_dir):
 
 
 # ================================================================== main
-FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a45": a45_groups, "a46p1": a46p1_groups,
+FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a44r": a44r_groups, "a45": a45_groups, "a46p1": a46p1_groups,
             "a46p3": a46p3_groups, "a47": a47_groups, "a49a": a49a_groups}
 
 
@@ -874,6 +931,8 @@ def main():
             ev = a43_evaluate(args.setting, rows)
         elif args.family == "a45":
             ev = a45_evaluate(args.setting, rows)
+        elif args.family == "a44r":
+            ev = a44r_evaluate(args.setting, rows)
         elif args.family == "a46p1":
             ev = a46p1_evaluate(args.setting, rows)
         elif args.family == "a46p3":

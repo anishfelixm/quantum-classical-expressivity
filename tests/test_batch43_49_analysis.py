@@ -349,3 +349,42 @@ def test_notebook_has_the_four_additions():
     assert "assert rec == {EXPECTED_SHA}" in c8                          # one commit per tuning namespace
     assert "--experiment X_{ns} --summary-only" in c8                    # the selection without clipping
     assert c8.count("--clinical") == 2 and "--setting main_orig --ns {ns} --cache-dir {CACHE10}" in c8
+
+
+# ------------------------------------------------------------------ record of 23 December 2026: a44r and the cache check
+class _FakeRates:
+    """B-P1 fails for the VQC under pca and pca_scaled in main only; every other selection equals its used rate."""
+    def batch(self, ns, name, label):
+        if name == "main" and label in ("quantum_vqc@pca", "quantum_vqc@pca_scaled"):
+            return 1.0
+        return self.pca(name, label.split("@")[0])
+
+    def pca(self, name, arm):
+        return 1e-2 if name == "main" else 3e-3
+
+    def learned(self, name, arm):
+        return self.pca(name, arm)
+
+
+def test_a44r_swaps_only_the_rerun_sides():
+    g = ab.a44r_groups("main", _FakeRates(), False)
+    names = sorted(k.split("a44r_main_")[1] for k in g)
+    # the VQC under pca or pca_scaled appears in these; matched-only and pca_common-only contrasts are left out
+    assert names == ["vqc_equalisation", "vqc_scaling", "vqc_size", "vqc_vs_matched_scaled", "vqc_vs_matched_unscaled"]
+    sides = g["a44r_main_vqc_vs_matched_scaled"][2]
+    assert sides["a"][0] == "58_pca_retuned" and sides["b"][0] == "53_pca_scaled"
+    k_new = {"arm": "quantum_vqc", "seed": 42, "lrh": "1e+00", "lrq": "1e+00", "bn": "pca_scaled",
+             "bb": "resnet18_l3", "img": 28, "dataset": "x", "regime": 5}
+    assert sides["a"][1](k_new) and not sides["a"][1](dict(k_new, lrh="1e-02", lrq="1e-02"))
+    sc = g["a44r_main_vqc_scaling"][2]
+    assert sc["a"][0] == sc["b"][0] == "58_pca_retuned"            # both VQC sides were re-run
+    eq = g["a44r_main_vqc_equalisation"][2]
+    assert eq["a"][0] == "58_pca_retuned" and eq["b"][0] == "56_pca_common"
+    assert ab.a44r_groups("E6", _FakeRates(), False) == {}         # nothing re-run there
+
+
+def test_notebook_checks_the_cache_before_training_on_it():
+    nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
+    c8 = "".join(nb["cells"][8]["source"])
+    assert c8.count("check_cache(") == 3                            # the definition, tuning, runs
+    assert '"Z44R"' in "".join(nb["cells"][1]["source"]) and 'fam("a44r", SETTINGS)' in c8
