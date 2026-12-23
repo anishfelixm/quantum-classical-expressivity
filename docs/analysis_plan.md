@@ -4340,3 +4340,23 @@ Written after S44's selections and Amendment 50, **before any run or analysis of
 **What does not change.** No selection, rate, run, prediction or verdict. No p-values or intervals: five tuning seeds support a description. Part C's rates are re-executions of tuning runs and are never used for a confirmatory run.
 
 **Approved** by the PI on 23 December 2026 (about 15:45 IST), before any run or analysis of it: Parts A and C explicitly. For Part B and for running Part C at the selected rate as well as the old one, he asked for "the best research decision that analyses things deeply"; the choices above are that decision, made before any result.
+
+---
+
+## Amendment 52 — written 23 December 2026: per-n rates for the frozen projection (exploratory sensitivity analysis)
+
+Written after S44's selections, **before any run of `58_pca_retuned` and before any run or analysis of this amendment**.
+
+**Why.** Each frozen-PCA arm gets one rate pooled over n (Amendment 16(a)). S44's per-n display, which the selection does not use, shows the best rate changing with n: for example, E1 VQC with `pca` is best at 1 pooled but at 3e-2 at n = 100. An arm run far from its best rate at large n looks worse at large n. That has the same shape as an advantage confined to scarcity, so the frozen-projection slope over n could partly be a rate artefact. Amendment 43 asks this for the learned projection at n = 5; this asks it for the frozen projection at every tuned n.
+
+**The rule** (computed by code from `57_pca_tune` before any run; role `Z52T`, any CPU). For every Amendment 44 B label (setting, arm, projection) and tuned n (5, 20, 100): the rate with the highest mean validation AUC over that n's 20 tuning cells, among every rate tried for the label. Where it differs from the pooled selection, the label is re-run at that n only, at its per-n rate, on the 40 confirmatory seeds and four datasets (namespace `68_pca_pern`; roles `R52Q`, `R52C`; re-executed, IDENTICAL, and the clipped runs without clipping: `L52`, `U52`). Ties go to the first rate in sorted order. The untuned n (10, 50) keep the pooled rate; there is no per-n validation optimum for them. A second run of `Z52T` must reproduce the table.
+
+**Contrast** (family `a52`, role `Z52`, after `L44`, `U44`, `L52`, `U52`). VQC − matched under each projection, at each tuned n where either arm's rate changes, as Amendment 43's four-side statistic on one draw: delta_1 with per-n rates (`68_pca_pern` for a changed arm, `58_pca_retuned` for an unchanged one), delta_0 with the pooled rates (`58_pca_retuned`), and D = R = delta_1 − delta_0. Same engine (B = 2000, BH within each output), recorded and without clipping, clinical metrics beside.
+- **P52** (each such projection and n): the sign of R is the sign of the VQC's validation gain from its per-n rate minus the matched head's. The gains are recorded in `Z52T`'s table before any run.
+- **Reading** (Amendment 43's): delta_1 and delta_0 with the same sign and the same interval verdict: "robust to the rate rule"; otherwise "depends on the rate rule".
+
+**What does not change.** Amendments 39 and 44 B, and every prediction, verdict and wording. The per-n rates are a sensitivity analysis beside the pooled result, never a replacement.
+
+**Cost.** From S44's per-n display, about 14 VQC and 15 matched label-n cells, 160 runs each: about 2,200 circuit runs (about 7–8 session-hours) and 2,400 classical runs (under 1); re-execution about the same. `Z52T` prints the exact list.
+
+**Approved** by the PI on 23 December 2026 (16:07 IST), before any run of it: every tuned n (5, 20, 100), not n = 5 only.
