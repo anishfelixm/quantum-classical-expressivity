@@ -386,5 +386,140 @@ def test_a44r_swaps_only_the_rerun_sides():
 def test_notebook_checks_the_cache_before_training_on_it():
     nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
     c8 = "".join(nb["cells"][8]["source"])
-    assert c8.count("check_cache(") == 3                            # the definition, tuning, runs
+    assert c8.count("check_cache(") == 4                            # the definition, tuning, runs, probe
     assert '"Z44R"' in "".join(nb["cells"][1]["source"]) and 'fam("a44r", SETTINGS)' in c8
+
+
+
+# ------------------------------------------------------------------ Amendment 50: one rate beyond the end of the grid
+rp50 = importlib.import_module("analyse_rate_probe")
+
+
+def _write_selections(d, eog=None, drop=None, no_field=None):
+    """Selection files for every tuning namespace and setting; eog = {(ns, setting): [(label, rate)]}."""
+    eog = eog or {}
+    for ns, T in rp50.TUNING.items():
+        for st in T["settings"]:
+            if (ns, st) == drop:
+                continue
+            lab = [x for x in eog.get((ns, st), [])]
+            sel = {"selected": {l: r for l, r in lab}, "full_sweep": {l: {f"{r:.0e}": 0.8} for l, r in lab}}
+            if (ns, st) != no_field:
+                sel["end_of_grid"] = [l for l, _ in lab]
+            json.dump(sel, open(os.path.join(d, f"lr_selection_{ns}_{st}.json"), "w"))
+
+
+def test_probe_labels_come_from_end_of_grid_only(tmp_path):
+    _write_selections(tmp_path, {("57_pca_tune", "E5"): [("quantum_vqc@pca", 1.0)],
+                                 ("61_sine_elem_tune", "main"): [("sine_elementwise", 3e-5)]})
+    items = rp50.probe_labels(str(tmp_path))
+    assert [(i["setting"], i["label"], i["probe"], i["kind"], i["bn"]) for i in items] == [
+        ("E5", "quantum_vqc@pca", 3.0, "bank", "pca"), ("main", "sine_elementwise", 1e-5, "cache", None)]
+
+
+@pytest.mark.parametrize("case", ["missing", "no_field", "not_an_end"])
+def test_probe_labels_refuse_incomplete_selections(tmp_path, case):
+    if case == "missing":
+        _write_selections(tmp_path, drop=("63_bounded_tune", "E2"))
+    elif case == "no_field":
+        _write_selections(tmp_path, no_field=("59_vqc_gain_tune", "main"))
+    else:
+        _write_selections(tmp_path, {("57_pca_tune", "main"): [("quantum_vqc@pca", 1e-1)]})
+    with pytest.raises(SystemExit):
+        rp50.probe_labels(str(tmp_path))
+
+
+def _rows(lr, arm="quantum_vqc", bn="pca", bb="densenet121", img=224, val=lambda c: 0.8, extra=None):
+    out = []
+    for d in rp50.DATASETS:
+        for n in rp50.TUNE_REGIMES:
+            for sd in rp50.TUNE_SEEDS:
+                k = {"dataset": d, "regime": n, "dim": 4, "seed": sd, "arm": arm, "lr": f"{lr:.0e}"}
+                if bn:
+                    k["bn"] = bn
+                if bb:
+                    k["bb"] = bb
+                if img:
+                    k["img"] = img
+                k.update(extra or {})
+                out.append({"keys": k, "val_auc": val((d, n, sd))})
+    return out
+
+
+ITEM = {"setting": "E5", "label": "quantum_vqc@pca", "tune_ns": "57_pca_tune", "arm": "quantum_vqc", "bn": "pca",
+        "kind": "bank", "selected": 1.0, "probe": 3.0, "selected_mean_in_file": 0.8}
+
+
+def test_probe_cells_pick_one_label_and_pair_only_the_rate():
+    # The label's rows, plus rows that differ in one key each: none may enter.
+    rows = (_rows(1.0) + _rows(1.0, bn="pca_scaled") + _rows(1.0, bn=None) + _rows(1.0, img=None)
+            + _rows(1.0, arm="matched_param_fullrank") + _rows(3e-1) + _rows(1.0, extra={"notanh": 1}))
+    c = rp50.cells(rows, ITEM, 1.0)
+    assert len(c) == 60 and set(c.values()) == {0.8}
+    hi = rp50.cells(_rows(3.0, val=lambda c: 0.9 if c[0] == "bloodmnist" else 0.8), ITEM, 3.0)
+    e = rp50.describe(ITEM, c, hi)
+    assert e["cells_higher"] == 15 and e["cells_equal"] == 45 and abs(e["mean_difference"] - 0.025) < 1e-12
+    assert abs(e["by_dataset"]["bloodmnist"] - 0.1) < 1e-12 and e["reading"].startswith("still rising")
+    lo = rp50.cells(_rows(3.0, val=lambda c: 0.7), ITEM, 3.0)
+    assert rp50.describe(ITEM, c, lo)["reading"].startswith("turns down")
+    eq = rp50.describe(ITEM, c, rp50.cells(_rows(3.0), ITEM, 3.0))
+    assert eq["reading"].startswith("still rising")                 # not lower: at or beyond the probe
+
+
+def test_probe_cells_stop_on_missing_or_duplicate_runs():
+    with pytest.raises(SystemExit):
+        rp50.cells(_rows(1.0)[:-1], ITEM, 1.0)
+    with pytest.raises(RuntimeError):
+        rp50.cells(_rows(1.0) + _rows(1.0)[:1], ITEM, 1.0)
+
+
+def test_probe_checks_the_selection_files_own_mean():
+    c = rp50.cells(_rows(1.0), ITEM, 1.0)
+    with pytest.raises(SystemExit):
+        rp50.describe(dict(ITEM, selected_mean_in_file=0.81), c, c)
+    rp50.describe(dict(ITEM, selected_mean_in_file=0.81), c, c, check_file=False)    # the X_ view: no file value
+
+
+def test_probe_main_setting_reads_its_feature_source():
+    item = dict(ITEM, setting="main", kind="cache", arm="sine_elementwise", bn=None, label="sine_elementwise")
+    assert len(rp50.cells(_rows(1.0, arm="sine_elementwise", bn=None, bb=None, img=None), item, 1.0)) == 60
+    with pytest.raises(SystemExit):                                  # the bank's rows are not the cache's
+        rp50.cells(_rows(1.0, arm="sine_elementwise", bn=None, bb="resnet18_l3", img=28), item, 1.0)
+    bank = dict(item, kind="bank")
+    assert len(rp50.cells(_rows(1.0, arm="sine_elementwise", bn=None, bb="resnet18_l3", img=28), bank, 1.0)) == 60
+
+
+def test_probe_tuning_table_is_the_notebooks():
+    nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
+    c1 = "".join(nb["cells"][1]["source"])
+    g = {}
+    exec(c1[c1.index("TUNE_SEEDS ="):c1.index("# Run jobs")], g)
+    assert {J["ns"]: (tuple(J["settings"]), J["main"]) for J in g["TUNE"].values()} == {
+        ns: (tuple(T["settings"]), T["main"]) for ns, T in rp50.TUNING.items()}
+    assert tuple(g["TUNE_SEEDS"]) == rp50.TUNE_SEEDS
+    import importlib as il
+    assert list(il.import_module("09_lr_selection").TUNING_REGIMES) == list(rp50.TUNE_REGIMES)
+    assert list(il.import_module("09_lr_selection").TUNING_SEEDS) == list(rp50.TUNE_SEEDS)
+
+
+def test_probe_namespace_is_registered_and_the_notebook_runs_it():
+    rp = importlib.import_module("replay")
+    bu = importlib.import_module("build_unclipped_view")
+    ns = rp50.PROBE_NS
+    assert ns == "65_rate_probe"
+    assert rp.SOURCES[ns] == "09_lr_selection.py" and ns in rp.CROSS_DEVICE
+    assert ns in bu.SOURCES and ns in bu.NO_PREDICTIONS
+    nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
+    c1, c3, c8 = ("".join(nb["cells"][i]["source"]) for i in (1, 3, 8))
+    assert 'PROBE_NS = "65_rate_probe"' in c1 and '"50T": PROBE_NS' in c1
+    assert '["P50Q", "P50C"]' in c1 and '"Z50"' in c1.split("ANY_CPU")[1].splitlines()[0]
+    assert 'if ROLE in ("P50Q", "P50C", "Z50", "L50T", "U50T"):' in c3 and '"## Amendment 50" in plan' in c3
+    assert "--experiment {PROBE_NS}" in c8 and "--lrs {it['probe']}" in c8 and "analyse_rate_probe.py --list" in c8
+    assert "run_units(PROBE_NS" in c8
+
+
+def test_plan_has_amendment_50_and_its_reading():
+    plan = open(os.path.join(HERE, "..", "docs", "analysis_plan.md")).read()
+    a = plan[plan.index("## Amendment 50"):]
+    assert "never used for a confirmatory run" in a and "**Prediction:** none" in a
+    assert "turns down" in a and "still rising" in a

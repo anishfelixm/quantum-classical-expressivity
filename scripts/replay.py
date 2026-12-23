@@ -197,7 +197,8 @@ SOURCES = {ns: SCRIPT_01 for ns in (
     "54_feature_source",                               # Amendment 42
     "55_rate_n5", "56_pca_common", "58_pca_retuned",   # Amendments 43, 45, 44 B
     "60_vqc_gain", "62_sine_elem", "64_bounded")}      # Amendments 46, 47, 49 A
-BATCH_TUNE = ("57_pca_tune", "59_vqc_gain_tune", "61_sine_elem_tune", "63_bounded_tune")  # 44 B, 46, 47, 49
+BATCH_TUNE = ("57_pca_tune", "59_vqc_gain_tune", "61_sine_elem_tune", "63_bounded_tune",  # 44 B, 46, 47, 49
+              "65_rate_probe")                                                       # Amendment 50
 STAGE3_TUNE = ("45_e1_tune", "47_e2_tune", "49_e5_tune", "51_e6_tune")
 SOURCES.update({"03_robustness_v2": "03_robustness_evaluation.py",
                 "09_lr_selection": "09_lr_selection.py",
@@ -220,7 +221,8 @@ CROSS_DEVICE = {"17_fulldata", "31_entangling_range", "32_squash", "34_lr_inheri
                 "54_feature_source",                                               # Amendment 42
                 "55_rate_n5", "56_pca_common", "57_pca_tune", "58_pca_retuned",    # Amendments 43-45
                 "59_vqc_gain_tune", "60_vqc_gain", "61_sine_elem_tune", "62_sine_elem",  # 46, 47
-                "63_bounded_tune", "64_bounded"}                                   # 49 A
+                "63_bounded_tune", "64_bounded",                                   # 49 A
+                "65_rate_probe"}                                                   # Amendment 50
 
 
 def on_cpu_original(source):
