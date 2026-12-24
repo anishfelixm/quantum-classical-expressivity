@@ -386,7 +386,7 @@ def test_a44r_swaps_only_the_rerun_sides():
 def test_notebook_checks_the_cache_before_training_on_it():
     nb = json.load(open(os.path.join(HERE, "..", "scripts", "b43_colab.ipynb")))
     c8 = "".join(nb["cells"][8]["source"])
-    assert c8.count("check_cache(") == 4                            # the definition, tuning, runs, probe
+    assert c8.count("check_cache(") == 5                # the definition, tuning, runs, probe, Amendment 55 reference
     assert '"Z44R"' in "".join(nb["cells"][1]["source"]) and 'fam("a44r", SETTINGS)' in c8
 
 

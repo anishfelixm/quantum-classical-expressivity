@@ -18,7 +18,7 @@ from .heads import (IdentityHead, GELUHead, MatchedParamHead,
                     MatchedBoundedHead, MatchedSineHead,
                     SineElementwiseHead, nocnot_coefficients)
 from .classical_fourier import FourierExactHead, FourierRFFHead
-from .quantum_vqc import VQCHead, VQCGainHead
+from .quantum_vqc import VQCHead, VQCGainHead, VQCUnmixedHead
 
 # The angle scale was previously hardcoded to pi/2. It is a free hyperparameter
 # that has never been tuned and it bounds absolute VQC performance, so it now
@@ -49,12 +49,15 @@ ARM_NAMES = ["linear", "mlp", "deep_funnel", "matched_param",
              "quantum_vqc_frozen", "quantum_vqc_nocnot",
              # Amendments 46 and 47 (20 December 2026). New names, so no
              # existing shard key changes.
-             "quantum_vqc_gain", "sine_elementwise"]
+             "quantum_vqc_gain", "sine_elementwise",
+             # Amendment 55 (24 December 2026). A new name: no existing key changes.
+             "quantum_vqc_unmixed"]
 
 QUANTUM_ARMS = ("quantum_vqc", "quantum_reupload",
                 "quantum_rich", "quantum_rich_padded",
                 "quantum_basic", "quantum_vqc_range1",
-                "quantum_vqc_frozen", "quantum_vqc_nocnot", "quantum_vqc_gain")
+                "quantum_vqc_frozen", "quantum_vqc_nocnot", "quantum_vqc_gain",
+                "quantum_vqc_unmixed")
 # "pca_scaled": Amendment 39 (13 December 2026); "pca_common": Amendment 45 (17 December
 # 2026). New names, so no existing key changes.
 BOTTLENECK_POLICIES = ("learned", "pca", "random", "pca_scaled", "pca_common")
@@ -565,6 +568,11 @@ def build_arm(arm, d, num_classes, n_layers=2, seed=42,
         # created after the circuit's draw, starting at 1 (see VQCGainHead).
         head = VQCGainHead(d, n_layers=n_layers, n_uploads=1,
                            device_name=device_name, diff_method=diff_method)
+    elif arm == "quantum_vqc_unmixed":
+        # Amendment 55 B. quantum_vqc's gates, CNOTs, angles and draw; only the
+        # measured X-strings differ, so output i starts as sin x_i.
+        head = VQCUnmixedHead(d, n_layers=n_layers, n_uploads=1,
+                              device_name=device_name, diff_method=diff_method)
     elif arm == "sine_elementwise":
         # Amendment 47, part 2. The no-CNOT circuit is drawn exactly as
         # quantum_vqc_nocnot draws it (the same random draws, so the bottleneck

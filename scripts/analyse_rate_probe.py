@@ -65,7 +65,11 @@ E_SETTINGS = ("E6", "E1", "E2", "E5")
 TUNING = {"57_pca_tune": {"settings": SETTINGS, "main": "bank"},
           "59_vqc_gain_tune": {"settings": SETTINGS, "main": "bank"},
           "61_sine_elem_tune": {"settings": SETTINGS, "main": "cache"},
-          "63_bounded_tune": {"settings": E_SETTINGS, "main": None}}
+          "63_bounded_tune": {"settings": E_SETTINGS, "main": None},
+          # Amendment 55 (24 December 2026, before any probe run)
+          "70_nohead_tune": {"settings": SETTINGS, "main": "cache"},
+          "71_nohead_pca_tune": {"settings": SETTINGS, "main": "bank"},
+          "72_unmixed_tune": {"settings": SETTINGS, "main": "cache"}}
 # One point beyond each end of the grid the plan defines (record of 22 December 2026).
 BEYOND = {"1e+00": 3.0, "3e-05": 1e-5}
 TUNE_SEEDS = (90001, 90002, 90003, 90004, 90005)

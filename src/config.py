@@ -160,6 +160,10 @@ A44_RERUN_NS = "58_pca_retuned"        # conditional: arms whose tuned rate diff
 A46_TUNE_NS, A46_NS = "59_vqc_gain_tune", "60_vqc_gain"       # the VQC with input gains
 A47_TUNE_NS, A47_NS = "61_sine_elem_tune", "62_sine_elem"     # the elementwise sinusoid
 A49_TUNE_NS, A49_NS = "63_bounded_tune", "64_bounded"         # bounded matched, E-settings
+# Amendment 55 (24 December 2026).
+A55_TUNE_NS = ("70_nohead_tune", "71_nohead_pca_tune", "72_unmixed_tune")
+A55_RUN_NS = ("73_nohead", "74_nohead_pca", "75_unmixed", "76_nohead_fresh")
+A55_LOGREG_NS = "77_logreg"            # logistic regression on the full features (reference)
 
 VQC_LAYERS = 2                 # default depth
 VQC_LAYERS_PILOT = [1, 2, 4]   # depth sweep: manifold dim 3*L*d = 12/24/48
@@ -242,6 +246,7 @@ ARM_DISPLAY_NAMES = {
     "matched_sine":           "Matched-parameter, sine nonlinearity",
     "quantum_vqc_frozen":     "VQC (single encoding, angles frozen at initialisation)",
     "quantum_vqc_nocnot":     "VQC (single encoding, no CNOTs)",
+    "quantum_vqc_unmixed":    "VQC (single encoding, unmixed readout)",      # Amendment 55
     "pca_svm":                "PCA + SVM",
 }
 

@@ -67,7 +67,12 @@ NS31, NS32, NS43, NS53 = "31_entangling_range", "32_squash", "43_new_arms", "53_
 NS = {"a43": "55_rate_n5", "a45": "56_pca_common", "a44t": "57_pca_tune", "a44r": "58_pca_retuned",
       "a46t": "59_vqc_gain_tune", "a46": "60_vqc_gain", "a47t": "61_sine_elem_tune", "a47": "62_sine_elem",
       "a49t": "63_bounded_tune", "a49": "64_bounded", "a52": "68_pca_pern",
-      "a53": "69_learned_pern"}
+      "a53": "69_learned_pern",
+      "a55at": "70_nohead_tune", "a55bt": "71_nohead_pca_tune", "a55ct": "72_unmixed_tune",   # Amendment 55
+      "a55a": "73_nohead", "a55b": "74_nohead_pca", "a55c": "75_unmixed", "a55f": "76_nohead_fresh",
+      "a55l": "77_logreg"}
+NOHEAD, UNMIXED, LOGREG = "linear", "quantum_vqc_unmixed", "logreg"
+NS44 = "44_fresh_seeds"           # Amendment 35 part A: VQC, matched and sine on the fresh seeds, rate 1e-2
 MAIN_BANK = {"backbone": "resnet18_l3", "imgsize": 28}
 MAIN_RATE = 1e-2                  # the study's rate: 31's VQC, and both arms of 53 in the main setting
 LR42 = "lr_selection_42_lr_new_arms.json"
@@ -119,10 +124,19 @@ def rate_ok(k, key, rate):
     return key in k and f"{float(k[key]):.0e}" == f"{float(rate):.0e}"
 
 
-def want(arm, rate, S, bn=None):
+def fresh_seeds():
+    import config
+    s = list(config.FRESH_SEEDS)
+    assert len(s) == SEEDS and len(set(s)) == SEEDS and not set(s) & set(config.CONFIRMATORY_SEEDS)
+    return s
+
+
+def want(arm, rate, S, bn=None, seeds=None):
     """One side: the arm at its rate (both rates for a circuit), in setting S, projection bn exactly (None =
-    learned, key absent), a confirmatory seed, no other option set."""
-    seeds = set(confirmatory_seeds())
+    learned, key absent), a confirmatory seed (or one of `seeds`: Amendment 55's fresh seeds), no other option
+    set. The predicate carries its seeds and its projection width for load_cells and pick."""
+    seedset = tuple(sorted(seeds or confirmatory_seeds()))
+    seeds = set(seedset)
 
     def f(k):
         if k["arm"] != arm or int(k["seed"]) not in seeds or not rate_ok(k, "lrh", rate):
@@ -134,6 +148,7 @@ def want(arm, rate, S, bn=None):
         if not keys_in_setting(k, S) or str(k.get("aug", "0")) != "0":
             return False
         return not any(x in k for x in OTHER_KEYS)
+    f.seeds = seedset
     return f
 
 
@@ -219,7 +234,7 @@ def pick(ctx, ns, pred, n):
     out = {}
     for r in records(ctx, ns):
         k = r["keys"]
-        if str(k["regime"]) != str(n) or int(k["dim"]) != 4 or not pred(k):
+        if str(k["regime"]) != str(n) or int(k["dim"]) != getattr(pred, "dim", 4) or not pred(k):
             continue
         d = out.setdefault(k["dataset"], {})
         s = int(k["seed"])
@@ -230,8 +245,12 @@ def pick(ctx, ns, pred, n):
 
 
 def load_cells(ctx, sides, regimes, label):
-    """sides: tag -> (namespace, predicate). One cell per (dataset, n), every tag on the 40 confirmatory seeds."""
-    seeds = sorted(confirmatory_seeds())
+    """sides: tag -> (namespace, predicate). One cell per (dataset, n), every tag on the same 40 seeds: the
+    confirmatory seeds, or the set every predicate of the group carries (Amendment 55's fresh seeds)."""
+    sets = {tuple(getattr(pred, "seeds", None) or sorted(confirmatory_seeds())) for _, pred in sides.values()}
+    if len(sets) != 1:
+        raise SystemExit(f"{label}: the sides are on different seed sets")
+    seeds = list(sets.pop())
     cells = []
     for n in regimes:
         picked = {t: pick(ctx, ns, pred, n) for t, (ns, pred) in sides.items()}
@@ -240,7 +259,7 @@ def load_cells(ctx, sides, regimes, label):
             have = {t: sorted(picked[t].get(ds, {})) for t in sides}
             bad = {t: len(v) for t, v in have.items() if v != seeds}
             if bad:
-                raise SystemExit(f"{label}: {ds} n={n}: not every side holds the 40 confirmatory seeds {bad}")
+                raise SystemExit(f"{label}: {ds} n={n}: not every side holds its 40 seeds {bad}")
             arms, y = {}, None
             for t, (ns, _) in sides.items():
                 P, yt = ft._stack(ctx, ns, picked[t][ds], seeds)
@@ -1079,6 +1098,138 @@ def a49b(ctx, name, rates, B):
     return out
 
 
+# ================================================================== Amendment 55
+A55_BNS = ("pca", "pca_scaled", "pca_common")
+A55_FRESH = (("A-F1", "vs_vqc", 5), ("A-F2", "vs_vqc", 100), ("A-F3", "vs_matched", 5), ("A-F4", "vs_matched", 100))
+
+
+def a55_learned(name, arm, rates, u):
+    """A learned-projection arm's reported runs in setting `name` (main: the CPU runs on the 10 October cache)."""
+    cache = setting("main", cache=True)
+    if arm == NOHEAD:
+        return view(NS["a55a"], u), want(NOHEAD, rates.batch(NS["a55at"], name, NOHEAD),
+                                         cache if name == "main" else setting(name))
+    if arm == UNMIXED:
+        return view(NS["a55c"], u), want(UNMIXED, rates.batch(NS["a55ct"], name, UNMIXED),
+                                         cache if name == "main" else setting(name))
+    if arm == SELEM:
+        return view(NS["a47"], u), want(SELEM, rates.batch(NS["a47t"], name, SELEM),
+                                        cache if name == "main" else setting(name))
+    if name == "main":
+        ns, pred = main_legacy(arm, rates.lr42() if arm in (SINE, NOCNOT) else None)
+        return view(ns, u), pred
+    S = setting(name)
+    return view(S["runs"], u), want(arm, rates.learned(name, arm), S)
+
+
+def logreg_side(name):
+    """The logistic regression on the setting's full features (scripts/logreg_reference.py). It has no clipping,
+    so both passes read the same records; `dim` is the width of the features."""
+    import config
+    bb = setting(name)["backbone"] or "resnet18_l3"        # E1: None = the study's backbone
+    seeds = tuple(sorted(confirmatory_seeds()))
+
+    def f(k):
+        return k["arm"] == LOGREG and k.get("st") == name and int(k["seed"]) in set(seeds)
+    f.seeds, f.dim = seeds, config.FEATURE_DIMS[bb]
+    return NS["a55l"], f
+
+
+def a55a_groups(name, rates, u):
+    """Part A: no head minus each head, learned projection; and minus the full-feature reference."""
+    nh = a55_learned(name, NOHEAD, rates, u)
+    g = {f"a55a_{name.lower()}_{tag}": (f"{name}: no head - {lab}", "diff",
+                                        {"a": nh, "b": a55_learned(name, arm, rates, u)}, REGIMES)
+         for arm, tag, lab in ((VQC, "vs_vqc", "VQC"), (MATCHED, "vs_matched", "matched"), (SINE, "vs_sine", "sine"),
+                               (NOCNOT, "vs_nocnot", "no-CNOT"), (SELEM, "vs_sinelem", "elementwise sinusoid"))}
+    g[f"a55a_{name.lower()}_vs_logreg"] = (f"{name}: no head (d = 4) - logistic regression on the full features "
+                                           "(reference, descriptive)", "diff", {"a": nh, "b": logreg_side(name)}, REGIMES)
+    return g
+
+
+def nohead_reading(r, head):
+    if r["ci_lo"] > 0:
+        return f"the {head} head does worse than no head"
+    if r["ci_hi"] < 0:
+        return f"the {head} head improves on no head"
+    return f"no benefit of the {head} head over no head is shown"
+
+
+def a55a_evaluate(name, rows):
+    ev = {}
+    for tag, head in (("vs_vqc", "VQC"), ("vs_matched", "matched"), ("vs_sine", "sine"), ("vs_nocnot", "no-CNOT"),
+                      ("vs_sinelem", "elementwise sinusoid")):
+        r = get(rows, f"a55a_{name.lower()}_{tag}", "delta")
+        if r:
+            ev[f"{name} {tag}"] = {"contrast": r, "reading": nohead_reading(r, head)}
+            if tag == "vs_vqc" and name != "main":
+                ev[f"{name} {tag}"]["A-P1"] = "HOLDS" if r["ci_lo"] > 0 else "FAILS"
+    return ev
+
+
+def a55b_groups(name, rates, u):
+    """Part A, frozen projections: no head minus VQC and minus matched, each arm at its tuned rate."""
+    out = {}
+    for bn in A55_BNS:
+        nh = (view(NS["a55b"], u), want(NOHEAD, rates.batch(NS["a55bt"], name, f"{NOHEAD}@{bn}"), setting(name), bn=bn))
+        for arm, tag in ((VQC, "vs_vqc"), (MATCHED, "vs_matched")):
+            out[f"a55b_{name.lower()}_{bn}_{tag}"] = (f"{name}: no head - {tag[3:]}, frozen {bn}, tuned rates", "diff",
+                                                      {"a": nh, "b": tuned_side(name, arm, bn, rates, u)}, REGIMES)
+    return out
+
+
+def a55b_evaluate(name, rows):
+    ev = {}
+    for bn in A55_BNS:
+        for tag, head in (("vs_vqc", "VQC"), ("vs_matched", "matched")):
+            r = get(rows, f"a55b_{name.lower()}_{bn}_{tag}", "delta")
+            if r:
+                ev[f"{name} {bn} {tag}"] = {"contrast": r, "reading": nohead_reading(r, head)}
+    return ev
+
+
+def a55c_groups(name, rates, u):
+    """Part B: the unmixed readout minus the VQC, the no-CNOT circuit and no head."""
+    um = a55_learned(name, UNMIXED, rates, u)
+    return {f"a55c_{name.lower()}_{tag}": (f"{name}: unmixed readout - {lab}", "diff",
+                                           {"a": um, "b": a55_learned(name, arm, rates, u)}, REGIMES)
+            for arm, tag, lab in ((VQC, "vs_vqc", "VQC"), (NOCNOT, "vs_nocnot", "no-CNOT"), (NOHEAD, "vs_nohead", "no head"))}
+
+
+def a55c_evaluate(name, rows):
+    v = get(rows, f"a55c_{name.lower()}_vs_vqc", "delta")
+    c = get(rows, f"a55c_{name.lower()}_vs_nocnot", "delta")
+    if not (v and c):
+        return {}
+    p1, p2 = v["ci_lo"] > 0, inside(c, EQUIV)
+    return {name: {"vs_vqc": v, "vs_nocnot": c, "B-P1": "HOLDS" if p1 else "FAILS", "B-P2": "HOLDS" if p2 else "FAILS",
+                   "reading": ("the VQC's deficit against the circuit without CNOTs comes from what is measured after "
+                               "the CNOTs, not from entanglement as such" if p1 and p2 else
+                               "the readout explains part of the deficit" if p1 else
+                               "the readout does not explain the deficit")}}
+
+
+def a55f_groups(name, rates, u):
+    """Part A on the fresh seeds, main setting only: the confirmatory part."""
+    if name != "main":
+        raise SystemExit("a55f: the fresh seeds exist in the main setting only")
+    S, seeds = setting("main", cache=True), fresh_seeds()
+    nh = (view(NS["a55f"], u), want(NOHEAD, rates.batch(NS["a55at"], "main", NOHEAD), S, seeds=seeds))
+    return {f"a55f_main_{tag}": (f"fresh seeds: no head - {lab}", "diff",
+                                 {"a": nh, "b": (view(NS44, u), want(arm, MAIN_RATE, S, seeds=seeds))}, REGIMES)
+            for arm, tag, lab in ((VQC, "vs_vqc", "VQC"), (MATCHED, "vs_matched", "matched"), (SINE, "vs_sine", "sine"))}
+
+
+def a55f_evaluate(rows):
+    got = [(k, get(rows, f"a55f_main_{tag}", "delta", n=n)) for k, tag, n in A55_FRESH]
+    if any(r is None for _, r in got):
+        return {}
+    adj = ft.benjamini_hochberg([r["p"] for _, r in got], len(got))
+    return {k: {"contrast": r, "p_adj_family_of_4": float(a),
+                "verdict": "SUPPORTED" if r["estimate"] > 0 and r["ci_lo"] > 0 and a < 0.05 else "NOT SUPPORTED"}
+            for (k, r), a in zip(got, adj)}
+
+
 # ================================================================== clinical metrics (descriptive)
 def clinical_family(ctx, groups, B, workers, cache_dir):
     """clinical_metrics.py's metrics and bootstrap on the cells of every contrast of the family."""
@@ -1122,7 +1273,7 @@ def clinical_family(ctx, groups, B, workers, cache_dir):
 # ================================================================== main
 FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a44r": a44r_groups, "a45": a45_groups, "a46p1": a46p1_groups,
             "a46p3": a46p3_groups, "a47": a47_groups, "a49a": a49a_groups, "a52": a52_groups,
-            "a53": a53_groups}
+            "a53": a53_groups, "a55a": a55a_groups, "a55b": a55b_groups, "a55c": a55c_groups, "a55f": a55f_groups}
 
 
 def main():
@@ -1223,8 +1374,13 @@ def main():
             ev = a46p3_evaluate(args.setting, rows, p1.get("evaluation", {}))
         elif args.family == "a47":
             ev = a47_evaluate(args.setting, rows)
+        elif args.family in ("a55a", "a55b", "a55c"):
+            ev = {"a55a": a55a_evaluate, "a55b": a55b_evaluate, "a55c": a55c_evaluate}[args.family](args.setting, rows)
+        elif args.family == "a55f":
+            ev = a55f_evaluate(rows)
         result["evaluation"] = ev
-        print("\n" + "=" * 78 + f"\n{args.family} {args.setting}: PREDICTIONS AND READINGS (exploratory)\n" + "=" * 78)
+        print("\n" + "=" * 78 + f"\n{args.family} {args.setting}: PREDICTIONS AND READINGS "
+              f"({'confirmatory family of 4, Amendment 55' if args.family == 'a55f' else 'exploratory'})\n" + "=" * 78)
         for key, e in ev.items():
             print(f"{key}: " + json.dumps({k: (show(v) if isinstance(v, dict) and "ci_lo" in v else v)
                                            for k, v in e.items()}))

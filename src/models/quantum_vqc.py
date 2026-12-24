@@ -187,8 +187,16 @@ class VQCHead(nn.Module):
                  device_name: str = "default.qubit",
                  diff_method: str = "backprop",
                  init_std: float = 0.1, readout: str = "single",
-                 ansatz: str = "strong", ranges=None, entangle: bool = True):
+                 ansatz: str = "strong", ranges=None, entangle: bool = True,
+                 x_strings=None):
+        """x_strings (Amendment 55 B): the wires of the X-string measured for each output, instead of the
+        single X_i. None (default) builds the circuit exactly as before."""
         super().__init__()
+        if x_strings is not None:
+            x_strings = tuple(tuple(int(w) for w in ws) for ws in x_strings)
+            if readout != "single" or len(x_strings) != d or any(
+                    not ws or len(set(ws)) != len(ws) or min(ws) < 0 or max(ws) >= d for ws in x_strings):
+                raise ValueError(f"x_strings needs readout='single' and {d} non-empty sets of wires, got {x_strings}")
         if not entangle and (ansatz != "strong" or ranges is not None):
             raise ValueError("entangle=False removes the CNOTs of "
                              "StronglyEntanglingLayers; it applies to "
@@ -280,7 +288,11 @@ class VQCHead(nn.Module):
                 else:
                     entangler(weights[lo:lo + layers_per_block], wires=range(d),
                               ranges=ranges[lo:lo + layers_per_block])
-            singles = [qml.expval(qml.PauliX(i)) for i in range(d)]
+            if x_strings is None:
+                singles = [qml.expval(qml.PauliX(i)) for i in range(d)]
+            else:
+                singles = [qml.expval(qml.prod(*[qml.PauliX(w) for w in ws]) if len(ws) > 1
+                                      else qml.PauliX(ws[0])) for ws in x_strings]
             if readout != "pairs":
                 # "padded" is widened in forward(), not here: the extra columns
                 # must carry no new information, so no new observable is measured.
@@ -381,4 +393,72 @@ class VQCGainHead(VQCHead):
         out = super().describe()
         out["input_gain"] = True
         out["params"] = self.n_quantum_params + self.d
+        return out
+
+
+def zero_angle_supports(d: int, ranges):
+    """
+    The inputs each single-qubit readout multiplies when every angle is zero (Amendment 55).
+
+    At zero angles StronglyEntanglingLayers is its CNOTs alone: layer by layer, CNOT(i, (i + r) mod d) for
+    i = 0..d-1. In the Heisenberg picture CNOT(c, t) sends X_c to X_c X_t and leaves X_t alone, so X_i becomes a
+    product of X's, and on RY(x_j)|0> each X_j is worth sin x_j. Returns, per output, the set of inputs j whose
+    sines it multiplies. At d = 4 and ranges (1, 2): {1,2,3,4}, {1,3,4}, {1,2}, {2,3} (counting from 1).
+    """
+    gates = [(i, (i + r) % d) for r in ranges for i in range(d)] if d > 1 else []
+    out = []
+    for i in range(d):
+        s = {i}
+        for c, t in reversed(gates):
+            if c in s:
+                s ^= {t}
+        out.append(frozenset(s))
+    return out
+
+
+def unmixed_x_strings(d: int, ranges):
+    """
+    The X-strings that read sin x_i at zero angles: the inverse, over GF(2), of zero_angle_supports.
+    (A product of X's evolves to the product of their images, and X^2 = 1, so supports add modulo 2; the map is
+    invertible because the CNOTs are.)
+    """
+    sup = zero_angle_supports(d, ranges)
+    rows = [[int(j in sup[i]) for j in range(d)] + [int(j == i) for j in range(d)] for i in range(d)]
+    for c in range(d):
+        p = next(r for r in range(c, d) if rows[r][c])
+        rows[c], rows[p] = rows[p], rows[c]
+        for r in range(d):
+            if r != c and rows[r][c]:
+                rows[r] = [a ^ b for a, b in zip(rows[r], rows[c])]
+    return tuple(tuple(j for j in range(d) if rows[i][d + j]) for i in range(d))
+
+
+class VQCUnmixedHead(VQCHead):
+    """
+    Amendment 55, part B (24 December 2026): quantum_vqc with another readout.
+
+    WHY. The study starts the circuit's angles near zero. There its CNOTs turn the measured X_i into X-strings,
+    so the four outputs are products of two to four sines, and a linear classifier can read almost nothing of the
+    inputs from them. The circuit without CNOTs has outputs sin x_i. "No-CNOT beats the VQC" therefore mixes two
+    differences: entangling gates, and what the readout sees at the start. This arm separates them.
+
+    WHY IT IS THE FAIR CONTROL. A subclass of VQCHead with every argument of quantum_vqc: the same gates, every
+    CNOT included, the same 24 angles drawn the same way (the readout takes no random draw), four outputs in
+    [-1, 1], the same 81-function span. Only the measured operators change: X-strings that undo the CNOTs' action
+    at zero angles, so output i starts as sin x_i.
+
+    PREDICTIONS (written before any run). B-P1: unmixed - VQC > 0 at n = 5. B-P2: unmixed - no-CNOT inside
+    +-0.01 at n = 5.
+    """
+
+    def __init__(self, d: int, n_layers: int = 2, **kwargs):
+        ranges = tuple((l % (d - 1)) + 1 if d > 1 else 0 for l in range(n_layers))
+        strings = unmixed_x_strings(d, ranges)
+        super().__init__(d, n_layers=n_layers, x_strings=strings, **kwargs)
+        assert self.effective_ranges == ranges, (self.effective_ranges, ranges)
+        self.x_strings = strings
+
+    def describe(self):
+        out = super().describe()
+        out["x_strings"] = [list(ws) for ws in self.x_strings]
         return out

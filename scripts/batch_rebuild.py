@@ -35,6 +35,10 @@ gain         (Amendment 46, part 2) the matched head's input gain, the mean colu
              every matched frozen-PCA run at n = 5, scaled (53) and unscaled (main 53; an E-setting its own
              namespace). Weights only.
 
+headmap      (Amendment 55, part C) VQC, no-CNOT, matched, sine and the unmixed readout, learned projection, at
+             n = 5 and n = 100: on the run's test latents, the inputs stuck at the bound, how much of each other
+             input a linear map recovers from the head's outputs, and a circuit's mean absolute angle.
+
 PREDICTIONS (the plan's; their signs are asserted in tests/test_batch43_49_analysis.py)
     P47-1   max |circuit - closed form| <= 1e-6, every run.
     P48-1a  main, E6, E1, n = 5: matched's loss gap on BloodMNIST - on each other dataset > 0 (each interval
@@ -71,6 +75,25 @@ B = 2000
 FIT_ARMS = (MATCHED, VQC, SINE, BOUNDED)
 BLOOD = "bloodmnist"
 P48_SETTINGS = ("main", "E6", "E1")
+HEADMAP_ARMS = (VQC, NOCNOT, MATCHED, SINE, ab.UNMIXED)                  # Amendment 55 C
+STUCK = 0.95                    # E8's definition: |angle| > 0.95 of the bound for at least half the test images
+GOOD_PAIRS = {(1, 3), (1, 4), (2, 4), (3, 4)}      # stuck pairs that leave both other inputs readable at zero angles
+SMALL_ANGLE = 0.5               # C-P2, rad
+
+
+def head_map(z, r, bound):
+    """z [N, 4] the head's inputs, r [N, 4] its outputs, on the test images. Stuck inputs (counted from 1); the
+    linear R^2 of each other input from the outputs (least squares with an intercept) and their mean, None when
+    every input is stuck."""
+    z, r = np.asarray(z, np.float64), np.asarray(r, np.float64)
+    stuck = [j + 1 for j in range(z.shape[1]) if np.mean(np.abs(z[:, j]) > STUCK * bound) >= 0.5]
+    X = np.c_[r, np.ones(len(r))]
+    fit = X @ np.linalg.lstsq(X, z, rcond=None)[0]
+    tot = ((z - z.mean(0)) ** 2).sum(0)
+    r2 = {j + 1: float(1 - ((z[:, j] - fit[:, j]) ** 2).sum() / tot[j]) for j in range(z.shape[1])
+          if j + 1 not in stuck and tot[j] > 0}
+    return {"stuck": stuck, "r2": r2, "readable": float(np.mean(list(r2.values()))) if r2 else None}
+
 
 
 # ------------------------------------------------------------------ which runs
@@ -78,7 +101,11 @@ def sources(mode, name, rates):
     """[(arm tag, namespace of the re-execution, predicate, regimes)]."""
     S = ab.setting(name)
     out = []
-    if mode == "closed-form":
+    if mode == "headmap":
+        for arm in HEADMAP_ARMS:
+            ns, pred = ab.a55_learned(name, arm, rates, False)
+            out.append((arm, ns, pred, (5, 100)))
+    elif mode == "closed-form":
         if name == "main":
             ns, pred = ab.main_legacy(NOCNOT, rates.lr42())
         else:
@@ -216,6 +243,12 @@ def rebuild_all(mode, name, rates, out_dir, part, cache_dir):
                 a, b = nocnot_coefficients(model.head.q_layer.weights)
                 cf = a.to(z.device) * torch.sin(z) + b.to(z.device) * torch.cos(z)
                 e["closed_form_max_abs_diff"] = float((model.head(out["test"]["z"]).double() - cf).abs().max())
+        elif mode == "headmap":
+            with torch.no_grad():
+                z = out["test"]["z"]
+                e.update(head_map(z.cpu().numpy(), model.head(z).cpu().numpy(), float(model.angle_scale)))
+                if hasattr(model.head, "q_layer"):
+                    e["mean_abs_angle"] = float(model.head.q_layer.weights.abs().mean())
         else:
             e.update(train_ce=out["train"]["ce"], test_ce=out["test"]["ce"], train_auc=out["train"]["auc"],
                      test_auc=out["test"]["auc"], loss_gap=out["test"]["ce"] - out["train"]["ce"],
@@ -252,7 +285,7 @@ def load_mode(out_dir, mode, name):
 
 
 # Runs each mode must hold per setting before its summary counts it (4 datasets x 40 seeds x n x sides).
-EXPECTED = {"closed-form": 4 * 40 * 2, "gain": 4 * 40 * 2 * 2, "fit-gap": 4 * 40 * 2 * len(FIT_ARMS)}
+EXPECTED = {"headmap": 4 * 40 * 2 * len(HEADMAP_ARMS), "closed-form": 4 * 40 * 2, "gain": 4 * 40 * 2 * 2, "fit-gap": 4 * 40 * 2 * len(FIT_ARMS)}
 
 
 def complete(entries, mode, name):
@@ -399,6 +432,51 @@ def gap_stats(all_entries, rng):
     return res
 
 
+def headmap_stats(all_entries, rng):
+    """Amendment 55 C. C-P1 and C-P2 per setting at n = 5; C-P3 over every setting and both n."""
+    res = {"C-P1": {}, "C-P2": {}, "means": {}, "C-P3": {}}
+    pairs = {a: {} for a in HEADMAP_ARMS}
+    for name, entries in all_entries.items():
+        refuse_if_bad(entries, f"headmap {name}")
+        by = {}
+        for e in entries:
+            by.setdefault((e["arm"], str(e["regime"])), {})[(e["dataset"], int(e["seed"]))] = e
+            if len(e["stuck"]) == 2:
+                pairs[e["arm"]].setdefault(int(e["seed"]), []).append(tuple(e["stuck"]) in GOOD_PAIRS)
+        for (arm, n), v in by.items():
+            rd = [e["readable"] for e in v.values() if e["readable"] is not None]
+            res["means"][f"{name} {arm} n={n}"] = {
+                "readable": float(np.mean(rd)) if rd else None, "runs_all_stuck": len(v) - len(rd),
+                "n_stuck": float(np.mean([len(e["stuck"]) for e in v.values()])),
+                "mean_abs_angle": (float(np.mean([e["mean_abs_angle"] for e in v.values()]))
+                                   if all("mean_abs_angle" in e for e in v.values()) else None)}
+        v, c = by[(VQC, "5")], by[(NOCNOT, "5")]
+        dsets, seeds = sorted({d for d, _ in v}), sorted({s for _, s in v})
+        D = np.array([[(c[(d, s)]["readable"] - v[(d, s)]["readable"])
+                       if None not in (c[(d, s)]["readable"], v[(d, s)]["readable"]) else np.nan
+                       for d in dsets] for s in seeds])
+        reps = [np.nanmean(np.nanmean(D[rng.integers(0, len(seeds), len(seeds))], 0)) for _ in range(B)]
+        st = boot_ci(np.nanmean(np.nanmean(D, 0)), reps)
+        res["C-P1"][name] = dict(st, pairs_without_a_value=int(np.isnan(D).sum()),
+                                 verdict="HOLDS" if st["ci_lo"] > 0 else "FAILS")
+        share = float(np.mean([e["mean_abs_angle"] < SMALL_ANGLE for e in v.values()]))
+        res["C-P2"][name] = {"share_below": share, "verdict": "HOLDS" if share >= 0.9 else "FAILS"}
+    for arm, by_seed in pairs.items():
+        seeds = sorted(by_seed)
+        runs = sum(len(x) for x in by_seed.values())
+        if len(seeds) < 2:
+            res["C-P3"][arm] = {"runs": runs, "verdict": "too few runs with exactly two stuck inputs"}
+            continue
+        reps = []
+        for _ in range(B):
+            pick_ = [x for i in rng.integers(0, len(seeds), len(seeds)) for x in by_seed[seeds[i]]]
+            reps.append(np.mean(pick_))
+        st = boot_ci(np.mean([x for y in by_seed.values() for x in y]), reps)
+        res["C-P3"][arm] = dict(st, runs=runs, **({"verdict": "HOLDS" if st["ci_lo"] > 2 / 3 else "FAILS"}
+                                                  if arm == VQC else {"verdict": "beside (no preference expected)"}))
+    return res
+
+
 def summary(out_dir):
     rng = np.random.default_rng(20261220)
     res = {}
@@ -433,6 +511,19 @@ def summary(out_dir):
         print("READING (Amendment 48): " + r["reading"])
     else:
         print(f"fit-gap: {sorted(fit)} of {list(ab.SETTINGS)} - Amendment 48 waits for every setting")
+    hm = {name: load_mode(out_dir, "headmap", name) for name in ab.SETTINGS}
+    hm = {k: v for k, v in hm.items() if v and complete(v, "headmap", k)}
+    if len(hm) == len(ab.SETTINGS):
+        # its own generator, so the draws of the modes above are the same with and without it
+        r = res["A55C"] = headmap_stats(hm, np.random.default_rng(20261224))
+        for name in ab.SETTINGS:
+            print(f"C-P1 {name}: readable share, no-CNOT - VQC {ab.show(r['C-P1'][name])} -> {r['C-P1'][name]['verdict']}"
+                  f" | C-P2: {r['C-P2'][name]['share_below']:.2f} of VQC runs below {SMALL_ANGLE} rad -> "
+                  f"{r['C-P2'][name]['verdict']}")
+        for arm, x in r["C-P3"].items():
+            print(f"C-P3 {arm}: {ab.show(x) if 'ci_lo' in x else 'not computed'} ({x['runs']} runs) -> {x['verdict']}")
+        for k, x in sorted(r["means"].items()):
+            print(f"  {k}: " + json.dumps(x))
     path = os.path.join(out_dir, "batch_rebuild_summary.json")
     with open(path, "w") as f:
         json.dump(res, f, indent=1, default=float)
@@ -441,7 +532,7 @@ def summary(out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["closed-form", "fit-gap", "gain"])
+    ap.add_argument("--mode", choices=["closed-form", "fit-gap", "gain", "headmap"])
     ap.add_argument("--setting", choices=ab.SETTINGS)
     ap.add_argument("--selection-dir", required=True)
     ap.add_argument("--out-dir", required=True)
