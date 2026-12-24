@@ -4487,3 +4487,93 @@ So the n = 5 result may belong to the control chosen and not to the VQC. The con
 **Cost.** About 4 session-hours, all classical.
 
 **Approved** by the PI on 24 December 2026 (between 14:39 and 14:43 IST), in answer to the question whether to add this head to the no-head control's runs.
+
+---
+
+## Amendment 57 — written 24 December 2026: the circuit's starting angles, the epoch cap outside the main setting, and a check of every fixed setting
+
+Written after a third pass over the committed logs on 24 December 2026, **before any run or analysis below**.
+
+**What the third pass found (exploratory, post hoc; main setting; intervals over seeds only).** The study's head differences come mostly from its two multi-class datasets. Averaged over BloodMNIST and PathMNIST (8 and 9 classes), no head - VQC is +0.044, +0.056, +0.052, +0.033 and +0.033 at n = 5 to 100; averaged over the two binary datasets it is -0.019, +0.003, +0.003, 0.000 and +0.001. Sine-cosine - VQC and re-upload - VQC show the same split (at n >= 10, +0.033 to +0.044 and +0.017 to +0.026 against at most 0.004 in size), and VQC - matched at n >= 20 does too (-0.015 to -0.018 against +0.002 to +0.005).
+
+**New datasets: considered, not run.** A test on four other MedMNIST datasets was designed on 24 December 2026, approved, and withdrawn by the PI the same day, before any feature was extracted or any model trained on them, to keep the study to its four datasets. Only their labels and pixels were looked at. **What the paper must state instead:** the pooled results rest mostly on the two multi-class datasets; per-dataset values, and averages over the binary and over the multi-class datasets, stand beside every pooled head comparison; class count cannot be separated from dataset, and nothing is claimed beyond these four datasets.
+
+### Part A: does the VQC's starting point matter? (exploratory)
+
+**Why.** Every circuit this study trained starts its angles at N(0, 0.1^2), close to zero, where the outputs are almost pure products of the inputs (Amendment 55). PennyLane's own default is uniform on [0, 2 pi). So the VQC's deficits could belong to that start and not to the circuit. This was never tested: Amendment 24 measured gradients under uniform angles and trained nothing, and Amendment 33 (E4) said a circuit at random angles was not run. The project's first code, in March 2026, did use uniform angles, for a different circuit, one seed and two datasets; the start and the readout were changed together on 1 April, so those runs do not answer the question. On simulated Gaussian latents (60 draws) a linear classifier recovers 23% of the variance of the inputs from the outputs of a randomly started VQC, on average, and 0.7% from the near-zero start.
+
+**The arm.** `quantum_vqc_uniform`: `quantum_vqc` in everything but the 24 starting angles, which are uniform on [0, 2 pi). Each is the study's own normal draw passed through its cumulative distribution, so for every seed the projection, the classifier and the batches start exactly as in the VQC run it is paired with. Its rate is tuned by the same protocol, edge rule included. Weight decay is the study's, for both starts.
+
+**Runs** (40 confirmatory seeds, n = 5 to 100, four datasets):
+- **Main setting, learned projection:** `78_start_tune`, `79_start`; the 10 October cache, as the runs it is compared with.
+- **Main setting, frozen PCA projection (`pca`):** `80_start_pca_tune`, `81_start_pca`. A learned projection can adapt to a poor start and a frozen one cannot, so the study's frozen-projection result needs its own test. Compared with `58_pca_retuned` and `74_nohead_pca`, each arm at its tuned rate.
+- **The other four settings, learned projection:** `82_start_ext_tune`, `83_start_ext`, **only if** in the main setting with the learned projection the point estimate of random start - near-zero start is larger than 0.01 AUC in size at any n (recorded runs, pooled over the four datasets). Role `Z7A` applies the rule; the roles for these settings refuse to start unless it is met.
+
+**Analyses** (`Z7A`, `Z7P`, `Z7E`; the batch's statistics, recorded and without clipping).
+- Random start - near-zero start, at every n.
+- Every contrast that has the VQC in it, with the random-start VQC beside the recorded one on the same draws (Amendment 43's four-side statistic): VQC - matched, no-CNOT - VQC, sine - VQC, sine-cosine - VQC, no head - VQC. **Reading, per contrast and n:** "same with either start" if both have the same sign and both or neither interval excludes 0; otherwise "depends on the starting angles", and the paper's sentence is limited to the start it was tested with.
+- **P57-A1** (each setting run, learned projection, n = 5): random start - near-zero start > 0, interval above 0. Basis: Amendment 55's readout idea, by which a start that passes on more of the inputs should help. If it fails, that idea loses support and the paper says so.
+- **P57-A2** (each setting run, learned projection, n = 100): the interval of random-start VQC - matched is not above 0.
+- No prediction for the frozen projection: the VQC selected rate 1 there (Amendment 44 B), at which the angles leave their start within a few steps.
+
+**Limits, stated.** The no-CNOT, unmixed and re-uploading circuits keep the near-zero start; if the reading of no-CNOT - VQC depends on the start, a like-for-like comparison needs the no-CNOT circuit from random angles too, and is put to the PI as a new amendment. The frozen projection is tested in the main setting only. Two starts are compared, not every possible one.
+
+### Part B: does the 100-epoch cap bind in the other settings? (exploratory)
+
+**Why.** Amendments 19 and 20 checked the cap in the main setting only. At n = 5 an epoch is one or two steps, and the DenseNet and ViT settings run at rates up to ten times lower.
+- **Role `Z7T`** (saved runs, minutes): per setting, for VQC, matched, sine, no-CNOT, no head and unmixed (in the main setting also the random-start VQC), learned projection, n = 5: the share of the 160 runs whose selected epoch is among the last 10 of the 100 (Amendment 51 A's measure). A setting is listed if any arm's share is at least 25%.
+- **Roles `C7BQ`, `C7BC`:** in a listed setting every one of those arms' n = 5 runs is re-executed with 1,000 epochs and patience 200 (Amendment 20's budget), so that every contrast compares equal budgets. Each long run must repeat its recorded run exactly up to that run's last epoch.
+- **Role `Z7B`:** VQC - matched, sine - matched, no-CNOT - VQC, no head - VQC and unmixed - VQC (main also random start - VQC), long budget (delta_1) beside the recorded one (delta_0). Reading: "robust to the training budget" if both have the same sign and both or neither interval excludes 0; otherwise "depends on the training budget".
+- **P57-B:** every listed setting reads "robust" for no-CNOT - VQC. No prediction for the others.
+
+### Part C: two contrasts Amendment 55 left out (saved runs, no training; role `Z7C`)
+
+No head - sine-cosine in every setting, and no head - re-uploading circuit in the main setting (the only one it was run in), at every n, with Amendment 55's reading ("the head does worse than no head", "no benefit is shown", "the head improves on no head"). Without them the paper could not say whether its two strongest circuit-like heads are better than none. No prediction. Exploratory.
+
+### Part D: every fixed setting, and what was done about it
+
+To check for gaps by a rule and not by eye, every setting the code holds fixed (`src/config.py`, the trainer, the model builders) was listed and matched to the plan. Each is tested, planned, or a stated limit.
+
+| Setting | Status |
+|---|---|
+| Learning rate, per arm | tuned per arm; Amendments 3, 29, 31, 44 B |
+| One rate for all n | Amendments 43, 52, 53 |
+| End of the rate grid | the edge rule; Amendment 50 |
+| Epochs and patience | Amendments 19, 20, 51; Part B here |
+| Gradient clipping | Amendment 21, and every analysis repeated without it |
+| Checkpoint metric | Amendment 2 (F1 selection beside) |
+| Weight decay and dropout | Amendment 33, R2 and R3 |
+| Input bound (tanh) | Amendments 28, 31, 32 |
+| Angle scale | `19_angle` |
+| Circuit depth | `18_depth` |
+| Entangling pattern and ansatz | Amendments 14, 26; no CNOTs, Amendment 33 E3 |
+| Readout | `14_readout`; Amendment 55 B |
+| Re-uploading | H-S1; Amendment 16 |
+| **Circuit's starting angles** | **never varied until now: Part A here** |
+| Bottleneck width | d = 8 and 16 |
+| Projection: learned, PCA, random, scaled | H-S6; Amendments 16, 39, 44, 45 |
+| Backbone and image size | Amendments 33, 36, 37 (E1, E2, E5, E6) |
+| Frozen or trained encoder | H-S4 |
+| The control head | matched, low-rank (Amendment 56), sine, bounded, sine-cosine |
+| No head | Amendment 55 A; Part C here |
+| Images shared between splits | Amendments 33 (C1), 40 C |
+| Seeds | 40 confirmatory; fresh seeds, Amendments 35 and 55 |
+| CPU or GPU | paired by device; Amendment 27 |
+| One dataset dominating | per-dataset and leave-one-out rows |
+| Optimiser and its schedule (Adam, plateau halving) | **stated limit**: the same for every arm, never varied |
+| Batch size (32) | **stated limit**: the same for every arm, never varied |
+| Augmentation (none) | **stated limit** |
+| Validation size (up to 2n per class) | **stated limit** |
+| Encoding axis (RY) and single-axis (X) measurement | **stated limit**: varied only through the readouts above |
+| Simulated circuits of 4 to 16 qubits | **stated limit** |
+| Four datasets | **stated limit** |
+
+The optimiser, its schedule, the batch size and the encoding axis are not yet named as limits in the manuscript; they are to be added. The table shows that no fixed setting was overlooked in silence. It does not prove that nothing else can matter.
+
+**The experiments are not declared closed by this amendment.** If a result shows something important that has not been investigated, it is investigated, by a dated amendment written before its runs.
+
+**What does not change.** No reported result, selection or verdict.
+
+**Cost** (measured rates, re-execution included). Part A: about 16 session-hours for the main setting, half of it for the frozen projection; about 30 more only if the rule is met. Part B: up to about 6. Part C: minutes. Amendment 50's probe and Amendment 54's table cover the new tuning runs too, so the probe waits for their selections. The cut order of Amendment 55 stands.
+
+**Approved** by the PI on 24 December 2026: the epoch check between 14:52 and 15:00 IST; the random start in the main setting with its rule for the other settings, and then the frozen projection, between 15:13 and 15:19 IST. Its predictions and readings, and Parts C and D, were written after those answers; committing this text is the PI's approval of them.

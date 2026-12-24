@@ -13,8 +13,17 @@
 - **Amendment 56:** the low-rank head (k = 2, also 24 parameters) joins T5AC, S5A,
   R5AC and R5FC: on 10 seeds it was level with the VQC at n = 5, so the VQC's
   lead may belong to one design of the control.
-- Namespaces: 70-72 (tuning), 73-76 (runs), 77 (logistic regression).
-  Amendment 50's probe (P50Q, P50C) now waits for S5A, S5B and S5C as well.
+- **Amendment 57:** (A) the VQC from random starting angles, never tested before:
+  T7AQ, T7PQ, then S, R, L, U, V and Z7A, Z7P; the other settings (7E roles) run
+  only if Z7A says so. (B) The 100-epoch cap in every setting: Z7T, C7BQ, C7BC,
+  Z7B. (C) Two no-head contrasts on saved runs: Z7C. (D) A table of every fixed
+  setting and how it was checked. New datasets were considered and not run. The
+  main-setting head differences come mostly from the two multi-class sets.
+  The experiments are not declared closed: a result that shows something new and
+  important is followed up by a dated amendment.
+- Namespaces: 70-72 (tuning), 73-76 (runs), 77 (logistic regression); 78, 80, 82
+  (tuning) and 79, 81, 83 (runs) for the random start. Amendment 50's probe (P50Q,
+  P50C) waits for S5A, S5B, S5C, S7A and S7P as well.
 
 ## Now (20 December 2026): the batch of Amendments 43–49
 
