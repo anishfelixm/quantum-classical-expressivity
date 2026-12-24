@@ -72,6 +72,7 @@ NS = {"a43": "55_rate_n5", "a45": "56_pca_common", "a44t": "57_pca_tune", "a44r"
       "a55a": "73_nohead", "a55b": "74_nohead_pca", "a55c": "75_unmixed", "a55f": "76_nohead_fresh",
       "a55l": "77_logreg"}
 NOHEAD, UNMIXED, LOGREG = "linear", "quantum_vqc_unmixed", "logreg"
+LOWRANK = "low_rank"              # Amendment 56: k = 2, the second head with exactly 24 parameters
 NS44 = "44_fresh_seeds"           # Amendment 35 part A: VQC, matched and sine on the fresh seeds, rate 1e-2
 MAIN_BANK = {"backbone": "resnet18_l3", "imgsize": 28}
 MAIN_RATE = 1e-2                  # the study's rate: 31's VQC, and both arms of 53 in the main setting
@@ -1106,8 +1107,8 @@ A55_FRESH = (("A-F1", "vs_vqc", 5), ("A-F2", "vs_vqc", 100), ("A-F3", "vs_matche
 def a55_learned(name, arm, rates, u):
     """A learned-projection arm's reported runs in setting `name` (main: the CPU runs on the 10 October cache)."""
     cache = setting("main", cache=True)
-    if arm == NOHEAD:
-        return view(NS["a55a"], u), want(NOHEAD, rates.batch(NS["a55at"], name, NOHEAD),
+    if arm in (NOHEAD, LOWRANK):
+        return view(NS["a55a"], u), want(arm, rates.batch(NS["a55at"], name, arm),
                                          cache if name == "main" else setting(name))
     if arm == UNMIXED:
         return view(NS["a55c"], u), want(UNMIXED, rates.batch(NS["a55ct"], name, UNMIXED),
@@ -1141,7 +1142,12 @@ def a55a_groups(name, rates, u):
     g = {f"a55a_{name.lower()}_{tag}": (f"{name}: no head - {lab}", "diff",
                                         {"a": nh, "b": a55_learned(name, arm, rates, u)}, REGIMES)
          for arm, tag, lab in ((VQC, "vs_vqc", "VQC"), (MATCHED, "vs_matched", "matched"), (SINE, "vs_sine", "sine"),
-                               (NOCNOT, "vs_nocnot", "no-CNOT"), (SELEM, "vs_sinelem", "elementwise sinusoid"))}
+                               (NOCNOT, "vs_nocnot", "no-CNOT"), (SELEM, "vs_sinelem", "elementwise sinusoid"),
+                               (LOWRANK, "vs_lowrank", "low-rank k = 2"))}
+    # Amendment 56: the VQC against the second 24-parameter control
+    g[f"a55a_{name.lower()}_vqc_vs_lowrank"] = (f"{name}: VQC - low-rank k = 2 (24 parameters each)", "diff",
+                                                {"a": a55_learned(name, VQC, rates, u),
+                                                 "b": a55_learned(name, LOWRANK, rates, u)}, REGIMES)
     g[f"a55a_{name.lower()}_vs_logreg"] = (f"{name}: no head (d = 4) - logistic regression on the full features "
                                            "(reference, descriptive)", "diff", {"a": nh, "b": logreg_side(name)}, REGIMES)
     return g
@@ -1158,12 +1164,15 @@ def nohead_reading(r, head):
 def a55a_evaluate(name, rows):
     ev = {}
     for tag, head in (("vs_vqc", "VQC"), ("vs_matched", "matched"), ("vs_sine", "sine"), ("vs_nocnot", "no-CNOT"),
-                      ("vs_sinelem", "elementwise sinusoid")):
+                      ("vs_sinelem", "elementwise sinusoid"), ("vs_lowrank", "low-rank")):
         r = get(rows, f"a55a_{name.lower()}_{tag}", "delta")
         if r:
             ev[f"{name} {tag}"] = {"contrast": r, "reading": nohead_reading(r, head)}
             if tag == "vs_vqc" and name != "main":
                 ev[f"{name} {tag}"]["A-P1"] = "HOLDS" if r["ci_lo"] > 0 else "FAILS"
+    r = get(rows, f"a55a_{name.lower()}_vqc_vs_lowrank", "delta")
+    if r:
+        ev[f"{name} vqc_vs_lowrank"] = {"contrast": r, "D-P1": "FAILS" if r["ci_lo"] > 0 else "HOLDS"}
     return ev
 
 
@@ -1215,9 +1224,14 @@ def a55f_groups(name, rates, u):
         raise SystemExit("a55f: the fresh seeds exist in the main setting only")
     S, seeds = setting("main", cache=True), fresh_seeds()
     nh = (view(NS["a55f"], u), want(NOHEAD, rates.batch(NS["a55at"], "main", NOHEAD), S, seeds=seeds))
-    return {f"a55f_main_{tag}": (f"fresh seeds: no head - {lab}", "diff",
+    lr = (view(NS["a55f"], u), want(LOWRANK, rates.batch(NS["a55at"], "main", LOWRANK), S, seeds=seeds))
+    vqc = (view(NS44, u), want(VQC, MAIN_RATE, S, seeds=seeds))
+    extra = {"a55f_main_vqc_vs_lowrank": ("fresh seeds: VQC - low-rank k = 2 (24 parameters each; Amendment 56)",
+                                          "diff", {"a": vqc, "b": lr}, REGIMES),
+             "a55f_main_vs_lowrank": ("fresh seeds: no head - low-rank k = 2", "diff", {"a": nh, "b": lr}, REGIMES)}
+    return {**extra, **{f"a55f_main_{tag}": (f"fresh seeds: no head - {lab}", "diff",
                                  {"a": nh, "b": (view(NS44, u), want(arm, MAIN_RATE, S, seeds=seeds))}, REGIMES)
-            for arm, tag, lab in ((VQC, "vs_vqc", "VQC"), (MATCHED, "vs_matched", "matched"), (SINE, "vs_sine", "sine"))}
+            for arm, tag, lab in ((VQC, "vs_vqc", "VQC"), (MATCHED, "vs_matched", "matched"), (SINE, "vs_sine", "sine"))}}
 
 
 def a55f_evaluate(rows):
@@ -1225,9 +1239,19 @@ def a55f_evaluate(rows):
     if any(r is None for _, r in got):
         return {}
     adj = ft.benjamini_hochberg([r["p"] for _, r in got], len(got))
-    return {k: {"contrast": r, "p_adj_family_of_4": float(a),
-                "verdict": "SUPPORTED" if r["estimate"] > 0 and r["ci_lo"] > 0 and a < 0.05 else "NOT SUPPORTED"}
-            for (k, r), a in zip(got, adj)}
+    ev = {k: {"contrast": r, "p_adj_family_of_4": float(a),
+              "verdict": "SUPPORTED" if r["estimate"] > 0 and r["ci_lo"] > 0 and a < 0.05 else "NOT SUPPORTED"}
+          for (k, r), a in zip(got, adj)}
+    r = get(rows, "a55f_main_vqc_vs_lowrank", "delta")
+    if r:                                   # Amendment 56: a non-inferiority check, outside the family of four
+        holds = r["ci_hi"] < EQUIV
+        ev["A-F5"] = {"contrast": r, "margin": EQUIV, "verdict": "HOLDS" if holds else "FAILS",
+                      "reading": ("the VQC's lead over a parameter-matched head at five images per class is specific to one "
+                                  "design of that head; against a second design with the same 24 parameters it does not "
+                                  "lead by a practically relevant amount" if holds else
+                                  "the lead holds against two parameter-matched designs" if r["ci_lo"] > 0 else
+                                  "not resolved")}
+    return ev
 
 
 # ================================================================== clinical metrics (descriptive)

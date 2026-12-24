@@ -113,7 +113,7 @@ class _Rates:
         return 1e-2
 
     def batch(self, ns, name, label):
-        return {"linear": 3e-2, "quantum_vqc_unmixed": 1e-2, "sine_elementwise": 1e-2,
+        return {"linear": 3e-2, "low_rank": 3e-3, "quantum_vqc_unmixed": 1e-2, "sine_elementwise": 1e-2,
                 "quantum_vqc": 1.0, "matched_param_fullrank": 1e-1}[label.split("@")[0]]
 
 
@@ -121,11 +121,12 @@ class _Rates:
 @pytest.mark.parametrize("u", [False, True])
 def test_every_contrast_has_the_new_arm_first(name, u):
     pre = "X_" if u else ""
-    for fam, ns, n in (("a55a", "73_nohead", 6), ("a55b", "74_nohead_pca", 6), ("a55c", "75_unmixed", 3)):
+    for fam, ns, n in (("a55a", "73_nohead", 8), ("a55b", "74_nohead_pca", 6), ("a55c", "75_unmixed", 3)):
         g = ab.FAMILIES[fam](name, _Rates(), u)
         assert len(g) == n
         for key, (label, stat, sides, regimes) in g.items():
-            assert stat == "diff" and sides["a"][0] == pre + ns and regimes == ab.REGIMES, key
+            assert stat == "diff" and regimes == ab.REGIMES, key
+            assert sides["b" if key.endswith("vqc_vs_lowrank") else "a"][0] == pre + ns, key
             assert len({tuple(sides[t][1].seeds) if hasattr(sides[t][1], "seeds")
                         else tuple(sorted(config.CONFIRMATORY_SEEDS)) for t in sides}) == 1
     g = ab.a55a_groups(name, _Rates(), u)
@@ -135,8 +136,11 @@ def test_every_contrast_has_the_new_arm_first(name, u):
 
 def test_fresh_family_reads_only_fresh_seeds_and_only_main():
     g = ab.a55f_groups("main", _Rates(), False)
-    for _, _, sides, _ in g.values():
-        assert sides["a"][0] == "76_nohead_fresh" and sides["b"][0] == "44_fresh_seeds"
+    assert len(g) == 5
+    for key, (_, _, sides, _) in g.items():
+        want = {"a55f_main_vqc_vs_lowrank": ("44_fresh_seeds", "76_nohead_fresh"),
+                "a55f_main_vs_lowrank": ("76_nohead_fresh",) * 2}.get(key, ("76_nohead_fresh", "44_fresh_seeds"))
+        assert (sides["a"][0], sides["b"][0]) == want, key
         assert sides["a"][1].seeds == sides["b"][1].seeds == tuple(range(70001, 70041))
     k = dict(arm="linear", seed=70001, lrh="3e-02", lrq="1e-03", aug=0, dim=4, regime=5)
     assert g["a55f_main_vs_vqc"][2]["a"][1](k) and not g["a55f_main_vs_vqc"][2]["a"][1](dict(k, seed=42))
@@ -166,6 +170,21 @@ def test_verdicts_follow_the_plan():
         e = ab.a55c_evaluate("E1", [_row("a55c_e1_vs_vqc", 5, v, v - .005, v + .005),
                                     _row("a55c_e1_vs_nocnot", 5, c, c - .005, c + .005)])["E1"]
         assert (e["B-P1"], e["B-P2"]) == (p1, p2) and text in e["reading"]
+
+
+# ------------------------------------------------------------------ Amendment 56
+def test_second_control_has_24_parameters_and_its_own_verdicts():
+    m = _build("low_rank")
+    assert m.head.rank == 2 and sum(p.numel() for p in m.head.parameters()) == 24
+    four = [_row("a55f_main_vs_vqc", 5, .02, .01, .03), _row("a55f_main_vs_vqc", 100, .02, .01, .03),
+            _row("a55f_main_vs_matched", 5, .02, .01, .03), _row("a55f_main_vs_matched", 100, .02, .01, .03)]
+    for lo, hi, v, text in ((-.02, .005, "HOLDS", "specific to one"), (.002, .02, "FAILS", "two parameter-matched"),
+                            (-.005, .02, "FAILS", "not resolved")):
+        e = ab.a55f_evaluate(four + [_row("a55f_main_vqc_vs_lowrank", 5, (lo + hi) / 2, lo, hi, p=.9)])
+        assert e["A-F5"]["verdict"] == v and text in e["A-F5"]["reading"]
+        assert [e[k]["p_adj_family_of_4"] for k in ("A-F1", "A-F4")] == [ab.a55f_evaluate(four)[k]["p_adj_family_of_4"]
+                                                                        for k in ("A-F1", "A-F4")]
+    assert ab.a55a_evaluate("E1", [_row("a55a_e1_vqc_vs_lowrank", 5, .01, .002, .02)])["E1 vqc_vs_lowrank"]["D-P1"] == "FAILS"
 
 
 # ------------------------------------------------------------------ part C
