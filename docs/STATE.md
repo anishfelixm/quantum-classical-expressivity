@@ -19,6 +19,9 @@
   Z7B. (C) Two no-head contrasts on saved runs: Z7C. (D) A table of every fixed
   setting and how it was checked. New datasets were considered and not run. The
   main-setting head differences come mostly from the two multi-class sets.
+- **Amendment 58:** readings corrected so that an unclear result is never read as
+  a finding; first rules printed beside. T5CQ's question is now B-P3 (Z5C, family
+  a55s). No run changes. Every Z role and T5CQ need this commit or a later one.
 - **Order (record of 24 December, 15:43):** T5AC, S5A, R5FC, L5F, U5F, Z5F; then
   T5CQ and T7AQ with their S, R, L, U, V and Z roles; then the rest.
 - **Closing:** run everything planned, review all results once, test or state as

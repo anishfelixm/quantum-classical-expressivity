@@ -4603,3 +4603,70 @@ The re-uploading result at n = 10 is the one this assumption could overturn most
 **4. Order of the runs.** The fresh-seed test first, as Amendment 55 says (`T5AC`, `S5A`, `R5FC`, `L5F`, `U5F`, `Z5F`); then `T5CQ` and `T7AQ` with the roles that follow from them, before the rest of the batch. Only the order changes. The cut order of Amendment 55 stands.
 
 **5. How the experiments close.** (a) Everything planned is run and analysed. (b) All results are then reviewed once, together, and everything unexpected is listed. (c) Each item on that list is either tested, by a dated amendment written before its runs, or stated in the paper as open. (d) When the list is empty the experiments are closed. An actual error is corrected at any time.
+
+---
+
+## Amendment 58 — written 24 December 2026: an unclear result is never read as a finding (rules and wording only; no run added or changed)
+
+Written after a check of every remaining rule, **before any result of Amendments 43, 45 (its readings), 46, 47 part 2, 48, 49, 52, 53, 55, 56 or 57 exists or has been seen** (no analysis role of them has run; the PI does not recall running `Z49B`, and no output of it is in the records). Prompted by reading the rules, not by any result.
+
+**What was wrong.** Two kinds of mistake, found by asking of each rule: can it hold if the idea is true, can it fail if it is false, and what does it print when the data cannot tell?
+1. **Rules too strict for the noise.** B-P2 (Amendment 55) and P47-2 (Amendment 47) need a 95% interval at n = 5 inside +-0.01. Measured half-widths of such intervals are 0.007 for the least noisy pairs of heads (main and E1) and 0.011 to 0.018 for others. At 0.007 the rule passes in about 62% of cases when the two heads are truly equal, and from 0.010 it can never pass. P49-B1 (balanced accuracy) has the same margin and half-widths of about 0.014 to 0.018, so it could not hold.
+2. **Rules that read "cannot tell" as an answer.** For instance, "depends on the rate" was printed whenever two verdicts differed. With no true change, this happens by noise alone in about 14 to 40% of cases at n = 5, 10 and 20 (simulated with the measured effects and standard errors of VQC - matched, main setting).
+
+**The first rules stay in the plan, are computed, and are printed beside** (`reading_first_rule`). The readings below are the ones the paper uses. All are exploratory, as before.
+
+**1. Does a change of rate, budget or start matter?** (Amendments 43, 52, 53, 57 A, B and C.) With delta_1 and delta_0 the two versions of a contrast and D their difference on the same draws:
+
+| D's interval | The verdict (sign, and whether the interval excludes 0) | Reading |
+|---|---|---|
+| excludes 0 | changes | "the result depends on ..." |
+| excludes 0 | stays | "same verdict; its size changes with ..." |
+| contains 0 | stays | "same verdict; no effect of ... is shown" |
+| contains 0 | changes | "not resolved" |
+
+With no true change, "depends" is then printed in at most about 5% of cases. RT-P1, P52, P53 and P57-B keep their rules; RT-P1, P52 and P53 are predictions of a sign only, each right half the time by chance, and are reported as such.
+
+**2. Does the readout explain the VQC's deficit?** (Amendment 55 B.) **B-P3** (n = 5; new, and the one that sets the reading): (unmixed - VQC) - (no-CNOT - VQC)/2 has its interval above 0: the readout explains more than half of the deficit. Computed per setting and, as the main result, averaged over the five settings on common draws (they share seeds and test images); role `Z5C`, family `a55s`; the share explained is given with its interval. Needs a deficit whose own interval is above 0.
+- Holds: "more than half of the VQC's deficit against the circuit without CNOTs comes from what is measured after the CNOTs, not from entanglement as such", with whether a remaining deficit is shown.
+- Its interval below 0: "less than half". Otherwise: "whether it explains more than half is not resolved". In both cases with whether any effect of the readout is shown.
+- **Prediction:** holds averaged over the five settings. Basis: Amendment 55's synthetic check.
+- Simulated chance to hold when the readout explains everything: 71 to 99% in main and E1, 99% or more in E6, E2 and E5; when it explains exactly half, 2.5%. B-P1 and B-P2 are reported as written.
+
+**3. Thresholded metrics** (Amendment 49 B). Added: the change of VQC - matched balanced accuracy when the threshold is re-chosen, with its interval. "Persists" needs the re-chosen contrast's interval above 0. If it is not, and the change is above 0: "re-choosing the threshold removes at least part of the advantage, and none is shown afterwards". Otherwise "not resolved".
+
+**4. The input gain** (Amendment 46 part 3). Where H-P2 fails: "explains less than half of the VQC's larger response to scale" only if J's interval rules out half of Part 1's I (its point estimate); otherwise "not resolved".
+
+**5. BloodMNIST and overfitting** (Amendment 48, 49 A). If P48-1 does not hold in all its parts: "contradicted", naming the parts whose interval lies on the other side of 0; if there are none, "not resolved". Amendment 49 A's first reading becomes: "bounded outputs alone give a smaller gap than the matched head's, and no difference from the VQC's is shown: the VQC's smaller gap need not mean less overfitting".
+
+**6. Size or equalisation** (Amendment 45). Where one part's interval excludes 0 and the other's does not: "an effect of [the one] is shown; none of [the other] is shown". The paper does not say that the other has no effect.
+
+**7. Predictions of the form "not above 0"** (D-P1, P57-A2): where they hold, the words are "no lead is shown", never "no difference". **P57-A1**, if it fails: "the readout idea loses support" only if the interval's upper bound is below 0.01; otherwise "not resolved".
+
+**8. Descriptions on the five tuning seeds** (Amendments 50, 51 B and C, 54). Their readings came from point estimates alone. Each now also needs a 95% t interval over the five seed means (the seeds are the units, not the 20 or 60 cells):
+- Amendment 50: "turns down" or "still rising" only if the interval of the test-AUC difference excludes 0; otherwise "not resolved".
+- Amendment 54: a test peak at another rate counts only if its lead over the selected rate has its interval above 0; otherwise "not resolved". ("Same peak" is unchanged.)
+- Amendment 51: a share of 0.8 or more needs (part - 0.2 x whole) above 0; a share of 0.2 or less needs (part - 0.8 x whole) below 0; a share between needs both. Otherwise "not resolved". "No rate effect" below 0.005 means "none is shown".
+- These stay descriptions: they select nothing and support no claim. Amendment 51's sentence "No p-values or intervals" is replaced by this for the readings only.
+
+**9. Finished results: wording to use in the paper** (the numbers do not change). The finished conclusions were read again with the same question. Five say more than their intervals allow:
+
+| Earlier wording | Interval | Wording to use |
+|---|---|---|
+| The gain "appears in three of five settings" (summary of 17 December) | E6: +0.012 [-0.003, +0.029] | shown in main and E1; not resolved in E6 and E5; reversed in E2 |
+| "In no setting does it survive removing BloodMNIST" | main without it: +0.004 [-0.007, +0.016] | without BloodMNIST no gain is shown. In the main setting the gain is larger on BloodMNIST than on the other three: +0.041 [+0.006, +0.075] (approximate, from the published intervals; exploratory) |
+| The lead "grew" when both heads lost the input bound | change at n = 5: +0.004 [-0.005, +0.014] (approximate) | the lead remains without the bound; no change in it is shown at n = 5 |
+| E5: "the gain does not appear in this setting" | -0.010 [-0.028, +0.008] | no gain is shown in this setting |
+| E4: "training the 24 angles is not needed" | +0.0024 [+0.0006, +0.0045] | training the angles adds less than 0.005 AUC at n = 5 |
+
+Sound as worded: the frozen projection (learned minus frozen lead: +0.044 [+0.028, +0.061] for PCA, approximate), no-CNOT above the VQC, sine against the VQC, the sine-cosine comparison, the scaled projection, H-S5, full data, the training budget.
+
+**Checked and left as they are.** Amendment 47's reading already has "not resolved"; A-F1 to A-F5, Amendment 55 A's readings, Amendment 46 parts 1 and 2 and Part C say "not shown" or have three outcomes. In Amendment 57 A the rule for the other settings uses a point estimate; with no true effect it would trigger in about 10% of cases, which costs runs and no wrong sentence. Amendment 48's intervals vary the seeds and not the test images (as in Amendment 33's R1); this matters most for P48-1a, which compares datasets, BreastMNIST having 156 test images, and is stated as a limit. The scripts behind Amendments 46, 48, 50, 51 and 54 were run on invented data with known answers and gave them.
+
+**Prior work to cite beside Amendment 55 B.** None of these chose the measured operators to undo the entangling gates, which is the test here.
+- Freinberger and Moser (arXiv:2601.04732, already cited): one-qubit measurements better than one measurement of all qubits in angle-encoded hybrid models, on two of three medical datasets.
+- Fulton et al. (already cited): a circuit without CNOTs 9 points above the entangled one with rich features; they give possible reasons and say that they did not test them.
+- Dhiman and Chouksey (2026, doi:10.11648/j.mlr.20261102.19, published 11 December): six-qubit head on NoduleMNIST3D; no difference shown without CNOTs, and the circuit furthest behind a matched head with the least training data. Both differ from what our main setting shows and must be discussed.
+- Chen et al. (arXiv:2611.10801): a circuit equivalent to the same circuit frozen near zero; the network without a circuit ahead in point estimate only.
+
+**Approved** by the PI on 24 December 2026: points 2 and 3 at 16:49 IST; points 1 and 4 to 7 between 16:49 and 16:52 IST. Points 8 and 9 were found after that, in the further search he asked for at 16:52 IST. They apply the same principle and take effect with his commit of this text.
