@@ -10,6 +10,9 @@
 - At its near-zero start the VQC's outputs are products of its inputs;
   `quantum_vqc_unmixed` (same circuit, other readout) tests whether that
   explains its deficit.
+- **Amendment 56:** the low-rank head (k = 2, also 24 parameters) joins T5AC, S5A,
+  R5AC and R5FC: on 10 seeds it was level with the VQC at n = 5, so the VQC's
+  lead may belong to one design of the control.
 - Namespaces: 70-72 (tuning), 73-76 (runs), 77 (logistic regression).
   Amendment 50's probe (P50Q, P50C) now waits for S5A, S5B and S5C as well.
 

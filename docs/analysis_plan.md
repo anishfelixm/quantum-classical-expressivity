@@ -4458,3 +4458,32 @@ Written after a full audit of the study on 24 December 2026, **before any run or
 **Order and cost.** The tuning depends on no other run and can start at once; the fresh-seed test comes first. About 14 session-hours for part A, 37 for part B (from measured rates, re-execution included), under one for part C. If 17 January comes first, the cut order is Amendment 46 part 3, then Amendment 52, before anything here; any cut is recorded with its date.
 
 **Approved** by the PI on 24 December 2026 (before 13:39 IST): the no-head control and the changed readout, in all five settings. Part C, the logistic-regression reference and the predictions were written after that answer and before any run; committing this text is the PI's approval of them.
+
+---
+
+## Amendment 56 — written 24 December 2026: a second parameter-matched control
+
+Written after a second pass over the committed logs on 24 December 2026, **before any analysis of Amendment 55's runs and before any run of this arm in its namespaces**.
+
+**What the second pass found (exploratory, post hoc; intervals over seeds only).** The study's result at n = 5 is "the VQC beats the parameter-matched classical head", and that head is one design: a dense 4 x 4 layer, randomly initialised, then GELU and scales. The study has another head with exactly 24 parameters at d = 4, the low-rank head with k = 2, which starts near an elementwise map. It was never compared with the VQC at d = 4. In the committed logs, at the rate 1e-2:
+- On 10 seeds (the clean images of the noise sweep), VQC minus low-rank k = 2 is -0.008 [-0.020, +0.004] at n = 5. On the same seeds VQC minus matched is +0.031.
+- On all 40 seeds, VQC minus low-rank k = 0 (8 parameters) is -0.007 [-0.015, +0.002] at n = 5, and VQC minus low-rank k = 8 (72 parameters) is +0.003 [-0.005, +0.012].
+
+So the n = 5 result may belong to the control chosen and not to the VQC. The confirmatory verdict of H-P1 stands as declared, for the control it declared.
+
+**A correction to Amendment 55's motivation.** Its estimates of no head minus matched use the first ten seeds, on which the matched head did worse than on all forty (mean AUC at n = 5: 0.770 against 0.782). The +0.044 at n = 5 is therefore probably too large. Amendment 55's 40-seed and fresh-seed runs give the estimate to report.
+
+**The arm.** `low_rank` at its default k = 2, unchanged: 24 parameters. It joins Amendment 55 part A's roles and namespaces, learned projection only: `70_nohead_tune` (tuned by the same protocol; Amendment 29 selected 3e-3 for it in the main setting), `73_nohead` (five settings, 40 confirmatory seeds, n = 5 to 100) and `76_nohead_fresh` (fresh seeds, main setting). Same statistics, re-execution and checks.
+
+**Predictions.**
+- **A-F5** (fresh seeds, main, n = 5): the upper bound of the 95% interval of VQC - low-rank is below +0.01, the study's practical threshold. A non-inferiority check, reported beside Amendment 55's family of four tests and not part of its correction, as H2 was in Amendment 35.
+- **D-P1** (each setting, 40 confirmatory seeds, n = 5; exploratory): the interval of VQC - low-rank is not above 0.
+- Also reported at every n: no head minus low-rank.
+
+**Readings at n = 5.** If A-F5 holds, "the VQC's lead over a parameter-matched head at five images per class is specific to one design of that head; against a second design with the same 24 parameters it does not lead by a practically relevant amount". If A-F5 fails and the interval lies above 0, "the lead holds against two parameter-matched designs". Otherwise, "not resolved".
+
+**A post hoc check of Amendment 55's readout idea, on saved runs.** At zero angles, the two-qubit readout (`14_readout`) contains sin x2 by itself, the product of its first two outputs; no other entangled variant run passes on more than about 6% of any set of inputs. It is also the entangled variant whose change of readout raised AUC: +0.014, +0.014, +0.014, +0.007 and +0.007 over the padded readout at n = 5 to 100. Padding, which adds no input, changed nothing (within +-0.004), nor did CNOT range 1 (within +-0.003), which also passes on nothing. This agrees with the idea and was found after it, so it is support, not a test; part B is the test. It does not explain everything: re-uploading (+0.009 to +0.013 from n = 10) and the other depths, L = 1 and L = 4 (up to +0.009 and +0.012, 10 seeds), also raised AUC while passing on almost nothing by themselves.
+
+**Cost.** About 4 session-hours, all classical.
+
+**Approved** by the PI on 24 December 2026 (between 14:39 and 14:43 IST), in answer to the question whether to add this head to the no-head control's runs.
