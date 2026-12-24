@@ -4420,3 +4420,41 @@ Written after S44's selections, **before any run of Amendment 50 and before any 
 **What does not change.** Every selection, rate, run, prediction and verdict. The test images are MedMNIST's fixed test set, the one the confirmatory runs are scored on, which is why nothing is chosen from this table: it describes the selection criterion and does not replace it. Tuning seeds only.
 
 **Approved** by the PI on 23 December 2026 (between 17:10 and 17:15 IST), before any run of Amendment 50 and before any analysis here.
+
+---
+
+## Amendment 55 — written 24 December 2026: is any head better than none, and is the VQC's handicap its readout?
+
+Written after a full audit of the study on 24 December 2026, **before any run or analysis below**.
+
+**What the audit found (exploratory, post hoc).**
+1. **The study never compared its heads with no head.** The arm exists (`linear`, the identity head: projection, bound, shared classifier; no head parameters). Amendment 18 ran it at d = 4 at its tuned rate, 3e-2, on 10 of the 40 confirmatory seeds, only to compare d = 256 with d = 4. Paired by seed with the reported runs, and read from the committed logs (intervals over seeds only), no head minus VQC is +0.013 [-0.005, +0.029] at n = 5 and +0.029, +0.027, +0.016, +0.017 at n = 10, 20, 50, 100; no head minus matched is +0.044, +0.035, +0.023, +0.013, +0.008. It was not run in any stage-3 setting, on the fresh seeds, or with a tuned frozen projection. This should have been compared from the start: a head that beats another head has shown nothing about needing a head.
+2. **The VQC starts as products of its inputs.** With every angle at zero, the CNOTs turn the four measured X operators into X-strings, and the outputs are sin x1 sin x2 sin x3 sin x4, sin x1 sin x3 sin x4, sin x1 sin x2 and sin x2 sin x3. The study's angles start at N(0, 0.1^2), and Amendment 33 (E4) found the circuit frozen there equivalent to the trained one. On simulated Gaussian latents a linear classifier recovers 98 to 99% of the variance of the inputs from the no-CNOT outputs and at most 2% from the VQC's. Holding a suitable pair of inputs at the bound (+-pi/2, where the sine is +-1) turns the products back into single inputs, which would explain the inputs seen stuck at the bound behind the VQC. A small synthetic check (16 seeds, not MedMNIST) with the changed readout of part B recovered the no-CNOT gain at n = 5 and was unclear at n = 50.
+
+**Part A: the no-head control.** Arm `linear`, unchanged.
+- **Tuning:** Amendment 16(a)'s protocol, edge rule included, in all five settings: learned projection (`70_nohead_tune`; main on the 10 October cache) and the three frozen projections of Amendment 44 B (`71_nohead_pca_tune`).
+- **Runs:** 40 confirmatory seeds, n = 5 to 100, four datasets: learned (`73_nohead`), frozen (`74_nohead_pca`).
+- **Fresh seeds (confirmatory):** seeds 70001 to 70040, main setting, learned projection, the rate selected for main (`76_nohead_fresh`), against the VQC and matched runs of `44_fresh_seeds`. The no-head arm has never been run on these seeds; the results of the other two arms on them are known. Four tests, Benjamini-Hochberg over m = 4: **A-F1** no head - VQC > 0 at n = 5; **A-F2** the same at n = 100; **A-F3** no head - matched > 0 at n = 5; **A-F4** the same at n = 100. This family is separate from the study's 23 tests and changes none of them.
+- **Exploratory contrasts** in every setting and at every n: learned, no head minus VQC, matched, sine, no-CNOT and elementwise sinusoid; frozen, no head minus VQC and matched (each arm at its tuned rate, `58_pca_retuned`).
+  - **A-P1** (each E-setting, n = 5): no head - VQC > 0, interval above 0.
+  - No prediction for the sine and no-CNOT contrasts or for the frozen projections. **Reading at n = 5, per setting, for no head minus sine:** interval above 0, "the sine head does worse than no head"; interval containing 0, "no benefit of the sine head over no head is shown"; interval below 0, "the sine head improves on no head". The same wording is used for every other head.
+- **Reference:** L2-regularised logistic regression on the setting's full standardised features, no bottleneck (`77_logreg`, `scripts/logreg_reference.py`): C from 1e-4 to 1e2 in decades, chosen per run on validation AUC (ties to the smaller C). Descriptive: it shows what the four-dimensional models give up. It is not a head and not parameter-matched.
+
+**Part B: the same circuit with another readout.** Arm `quantum_vqc_unmixed`: `quantum_vqc` with every gate, CNOT, angle and initial draw unchanged. Only the four measured operators differ: X-strings chosen so that, at zero angles, output i is sin x_i. 24 parameters, four outputs, the same 81-function span.
+- Tuning `72_unmixed_tune`, runs `75_unmixed`: learned projection, five settings, 40 confirmatory seeds, n = 5 to 100.
+- **B-P1** (each setting, n = 5): unmixed - VQC > 0, interval above 0.
+- **B-P2** (each setting, n = 5): unmixed - no-CNOT has its interval inside +-0.01.
+- **Readings per setting:** B-P1 and B-P2 hold, "the VQC's deficit against the circuit without CNOTs comes from what is measured after the CNOTs, not from entanglement as such"; only B-P1 holds, "the readout explains part of the deficit"; B-P1 fails, "the readout does not explain the deficit". Values at n = 100 are reported beside with no prediction, because the synthetic check was unclear there.
+
+**Part C: what the trained heads pass on** (saved weights, no training; `batch_rebuild.py --mode headmap`). Learned projection, n = 5 and 100, every setting; VQC, no-CNOT, matched, sine and unmixed. On each run's test latents: the inputs stuck at the bound (at least half the test images beyond 0.95 pi/2, as E8); the readable share, the mean over the inputs not stuck of the linear R^2 of that input from the head's four outputs; for circuits, the mean absolute angle.
+- **C-P1** (each setting, n = 5): readable share, no-CNOT - VQC > 0, interval above 0 (paired by seed).
+- **C-P2** (each setting, n = 5): the VQC's mean absolute angle is below 0.5 rad in at least 90% of runs.
+- **C-P3** (all settings and both n together): among VQC runs with exactly two stuck inputs, the share whose pair is (1,3), (1,4), (2,4) or (3,4), the pairs that leave both other inputs readable at zero angles, is above 4/6 (seed-cluster bootstrap interval above 2/3). The no-CNOT and matched runs are reported beside, where no preference is expected. Partly post hoc: per-coordinate shares of ten main-setting seeds, and one figure's run, were seen first.
+
+**Rules common to every part.** Statistics, re-execution (IDENTICAL), the clipped runs without clipping, the selection check without clipping and the clinical metrics are the batch's. Amendment 50's rule for a label selected at the end of the grid, and Amendment 54's table, cover the three new tuning namespaces too. No reported result, selection or verdict changes.
+
+**What the paper may say.** If A-F1 to A-F4 hold: in the study's setting a head-free model does better than both the VQC and the parameter-matched head, so the comparison of those two does not show that either head is useful. If a test fails, it is reported with the same prominence, and that sentence is limited to the sizes where it holds. Under no outcome is anything here evidence for or against quantum advantage in general.
+
+**Order and cost.** The tuning depends on no other run and can start at once; the fresh-seed test comes first. About 14 session-hours for part A, 37 for part B (from measured rates, re-execution included), under one for part C. If 17 January comes first, the cut order is Amendment 46 part 3, then Amendment 52, before anything here; any cut is recorded with its date.
+
+**Approved** by the PI on 24 December 2026 (before 13:39 IST): the no-head control and the changed readout, in all five settings. Part C, the logistic-regression reference and the predictions were written after that answer and before any run; committing this text is the PI's approval of them.

@@ -1,6 +1,17 @@
 # Project State
 
-**Updated:** 20 December 2026. This is the handoff document.
+**Updated:** 24 December 2026. This is the handoff document.
+
+## Now (24 December 2026): Amendment 55 added after a full audit
+
+- The study had never compared its heads with **no head** (`linear`); on 10 seeds
+  no head scored above the VQC (from n = 10) and the matched head (every n).
+  Exploratory until Amendment 55's fresh-seed test (`76_nohead_fresh`).
+- At its near-zero start the VQC's outputs are products of its inputs;
+  `quantum_vqc_unmixed` (same circuit, other readout) tests whether that
+  explains its deficit.
+- Namespaces: 70-72 (tuning), 73-76 (runs), 77 (logistic regression).
+  Amendment 50's probe (P50Q, P50C) now waits for S5A, S5B and S5C as well.
 
 ## Now (20 December 2026): the batch of Amendments 43–49
 
