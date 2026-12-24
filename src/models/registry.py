@@ -51,13 +51,15 @@ ARM_NAMES = ["linear", "mlp", "deep_funnel", "matched_param",
              # existing shard key changes.
              "quantum_vqc_gain", "sine_elementwise",
              # Amendment 55 (24 December 2026). A new name: no existing key changes.
-             "quantum_vqc_unmixed"]
+             "quantum_vqc_unmixed",
+             # Amendment 57 A (24 December 2026). A new name: no existing key changes.
+             "quantum_vqc_uniform"]
 
 QUANTUM_ARMS = ("quantum_vqc", "quantum_reupload",
                 "quantum_rich", "quantum_rich_padded",
                 "quantum_basic", "quantum_vqc_range1",
                 "quantum_vqc_frozen", "quantum_vqc_nocnot", "quantum_vqc_gain",
-                "quantum_vqc_unmixed")
+                "quantum_vqc_unmixed", "quantum_vqc_uniform")
 # "pca_scaled": Amendment 39 (13 December 2026); "pca_common": Amendment 45 (17 December
 # 2026). New names, so no existing key changes.
 BOTTLENECK_POLICIES = ("learned", "pca", "random", "pca_scaled", "pca_common")
@@ -573,6 +575,12 @@ def build_arm(arm, d, num_classes, n_layers=2, seed=42,
         # measured X-strings differ, so output i starts as sin x_i.
         head = VQCUnmixedHead(d, n_layers=n_layers, n_uploads=1,
                               device_name=device_name, diff_method=diff_method)
+    elif arm == "quantum_vqc_uniform":
+        # Amendment 57 A. quantum_vqc in everything but where its 24 angles start: uniform on [0, 2 pi),
+        # PennyLane's default, instead of N(0, 0.1^2). Same seed, same projection and classifier start.
+        head = VQCHead(d, n_layers=n_layers, n_uploads=1,
+                       device_name=device_name, diff_method=diff_method,
+                       uniform_start=True)
     elif arm == "sine_elementwise":
         # Amendment 47, part 2. The no-CNOT circuit is drawn exactly as
         # quantum_vqc_nocnot draws it (the same random draws, so the bottleneck

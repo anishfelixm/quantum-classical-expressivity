@@ -70,7 +70,9 @@ NS = {"a43": "55_rate_n5", "a45": "56_pca_common", "a44t": "57_pca_tune", "a44r"
       "a53": "69_learned_pern",
       "a55at": "70_nohead_tune", "a55bt": "71_nohead_pca_tune", "a55ct": "72_unmixed_tune",   # Amendment 55
       "a55a": "73_nohead", "a55b": "74_nohead_pca", "a55c": "75_unmixed", "a55f": "76_nohead_fresh",
-      "a55l": "77_logreg"}
+      "a55l": "77_logreg",
+      "a57at": "78_start_tune", "a57a": "79_start", "a57pt": "80_start_pca_tune", "a57p": "81_start_pca",   # Amendment 57
+      "a57et": "82_start_ext_tune", "a57e": "83_start_ext"}
 NOHEAD, UNMIXED, LOGREG = "linear", "quantum_vqc_unmixed", "logreg"
 LOWRANK = "low_rank"              # Amendment 56: k = 2, the second head with exactly 24 parameters
 NS44 = "44_fresh_seeds"           # Amendment 35 part A: VQC, matched and sine on the fresh seeds, rate 1e-2
@@ -1254,6 +1256,172 @@ def a55f_evaluate(rows):
     return ev
 
 
+# ================================================================== Amendment 57
+START = "quantum_vqc_uniform"     # the VQC with its angles started uniform on [0, 2 pi) instead of N(0, 0.1^2)
+NS39 = "39_fourier_cpu"           # the sine-cosine model's main-setting CPU runs (Amendment 32)
+REUPLOAD = "quantum_reupload"
+START_MARGIN = 0.01               # the size of change that extends the test to the other settings
+A57A_CLAIMS = (("vqc_vs_matched", None, MATCHED, "VQC - matched"), ("nocnot_vs_vqc", NOCNOT, None, "no-CNOT - VQC"),
+               ("sine_vs_vqc", SINE, None, "sine - VQC"), ("sinecosine_vs_vqc", FOURIER, None, "sine-cosine - VQC"))
+A57B_CONTRASTS = (("vqc_vs_matched", VQC, MATCHED), ("sine_vs_matched", SINE, MATCHED), ("nocnot_vs_vqc", NOCNOT, VQC),
+                  ("nohead_vs_vqc", NOHEAD, VQC), ("unmixed_vs_vqc", UNMIXED, VQC))
+A57B_MAIN = A57B_CONTRASTS + (("start_vs_vqc", START, VQC),)      # the random start was run in main, same cap
+
+
+def a57_side(name, arm, rates, u):
+    """A learned-projection side of Amendment 57: the random-start VQC, the sine-cosine model, the re-uploading
+    circuit (main only), or any arm a55_learned knows."""
+    cache = setting("main", cache=True)
+    if arm == START:
+        t, r = ("a57at", "a57a") if name == "main" else ("a57et", "a57e")
+        return view(NS[r], u), want(START, rates.batch(NS[t], name, START), cache if name == "main" else setting(name))
+    if name == "main" and arm in (FOURIER, REUPLOAD):
+        return view(NS39 if arm == FOURIER else NS31, u), want(arm, MAIN_RATE, cache)
+    if arm == REUPLOAD:
+        raise SystemExit("the re-uploading circuit was run in the main setting only")
+    return a55_learned(name, arm, rates, u)
+
+
+def a57a_groups(name, rates, u):
+    """Part A, learned projection: random start minus near-zero start; and every contrast that has the VQC in it
+    with the random-start VQC (delta_1) beside the recorded one (delta_0), on the same draws."""
+    new, old = a57_side(name, START, rates, u), a57_side(name, VQC, rates, u)
+    g = {f"a57a_{name.lower()}_start": (f"{name}: VQC, random start - near-zero start", "diff",
+                                        {"a": new, "b": old}, REGIMES)}
+    for tag, a, b, lab in A57A_CLAIMS:
+        A, B = (a57_side(name, x, rates, u) if x else None for x in (a, b))
+        g[f"a57a_{name.lower()}_{tag}"] = (
+            f"{name}: {lab}; delta_1 random start, delta_0 near-zero start (recorded), D", "dd",
+            {"a1": A or new, "b1": B or new, "a0": A or old, "b0": B or old}, REGIMES)
+    return g
+
+
+def same_reading(d1, d0):
+    return bool(np.sign(d1["estimate"]) == np.sign(d0["estimate"]) and excludes0(d1) == excludes0(d0))
+
+
+def start_readings(rows, prefix, tags):
+    """Per contrast and n: does it read the same with either start?"""
+    ev = {}
+    for tag in tags:
+        for n in REGIMES:
+            d1, d0 = (get(rows, f"{prefix}_{tag}", o, n=n) for o in ("delta_1", "delta_0"))
+            if d1 and d0:
+                ev[f"{prefix} {tag} n={n}"] = {
+                    "random_start": d1, "near_zero_start": d0,
+                    "reading": "same with either start" if same_reading(d1, d0) else "depends on the starting angles"}
+    return ev
+
+
+def start_size(rows, analysis):
+    """The plan's rule: at which n does the point estimate move by more than 0.01 AUC?"""
+    got = {n: get(rows, analysis, "delta", n=n) for n in REGIMES}
+    if any(r is None for r in got.values()):
+        return None
+    return {"moves_more_than_0.01_at_n": [n for n, r in got.items() if abs(r["estimate"]) > START_MARGIN]}
+
+
+def a57a_evaluate(name, rows):
+    pre = f"a57a_{name.lower()}"
+    ev = {}
+    r5, m100 = get(rows, f"{pre}_start", "delta", n=5), get(rows, f"{pre}_vqc_vs_matched", "delta_1", n=100)
+    size = start_size(rows, f"{pre}_start")
+    if r5 and size:
+        ev[f"{name} random - near-zero start"] = {"n=5": r5, "P57-A1": "HOLDS" if r5["ci_lo"] > 0 else "FAILS", **size}
+        if name == "main":
+            yes = bool(size["moves_more_than_0.01_at_n"])
+            ev["extension"] = {"extend": yes, "reading": (
+                "the starting angles move the VQC by more than 0.01 AUC: run T7EQ, S7E, R7EQ (the other four settings)"
+                if yes else "no change above 0.01 AUC at any n: the other settings are not run (the plan's rule)")}
+    if m100:
+        ev[f"{name} random-start VQC - matched, n=100"] = {"contrast": m100,
+                                                           "P57-A2": "FAILS" if m100["ci_lo"] > 0 else "HOLDS"}
+    ev.update(start_readings(rows, pre, [t for t, _, _, _ in A57A_CLAIMS]))
+    return ev
+
+
+def a57p_groups(name, rates, u):
+    """Part A, frozen PCA projection (main only): the same question where no projection can adapt to the start.
+    Every arm at its own tuned rate: 58_pca_retuned (VQC, matched), 74_nohead_pca (no head)."""
+    if name != "main":
+        raise SystemExit("a57p: the frozen projection was run in the main setting only")
+    S, bn = setting("main"), "pca"
+    new = (view(NS["a57p"], u), want(START, rates.batch(NS["a57pt"], "main", f"{START}@{bn}"), S, bn=bn))
+    old, mat = tuned_side("main", VQC, bn, rates, u), tuned_side("main", MATCHED, bn, rates, u)
+    nh = (view(NS["a55b"], u), want(NOHEAD, rates.batch(NS["a55bt"], "main", f"{NOHEAD}@{bn}"), S, bn=bn))
+    lab = "delta_1 random start, delta_0 near-zero start, D"
+    return {"a57p_main_start": ("main, frozen PCA: VQC, random start - near-zero start", "diff", {"a": new, "b": old}, REGIMES),
+            "a57p_main_vqc_vs_matched": (f"main, frozen PCA: VQC - matched; {lab}", "dd",
+                                         {"a1": new, "b1": mat, "a0": old, "b0": mat}, REGIMES),
+            "a57p_main_nohead_vs_vqc": (f"main, frozen PCA: no head - VQC; {lab}", "dd",
+                                        {"a1": nh, "b1": new, "a0": nh, "b0": old}, REGIMES)}
+
+
+def a57p_evaluate(rows):
+    size = start_size(rows, "a57p_main_start")
+    if size is None:
+        return {}
+    return {"main frozen PCA, random - near-zero start": size,
+            **start_readings(rows, "a57p_main", ("vqc_vs_matched", "nohead_vs_vqc"))}
+
+
+def a57c_groups(name, rates, u):
+    """Part C (saved runs): the two no-head contrasts Amendment 55 left out, and no head against the random-start
+    VQC wherever that was run."""
+    nh = a57_side(name, NOHEAD, rates, u)
+    g = {f"a57c_{name.lower()}_vs_sinecosine": (f"{name}: no head - sine-cosine", "diff",
+                                                {"a": nh, "b": a57_side(name, FOURIER, rates, u)}, REGIMES)}
+    if name == "main":
+        g["a57c_main_vs_reupload"] = ("main: no head - re-uploading circuit", "diff",
+                                      {"a": nh, "b": a57_side(name, REUPLOAD, rates, u)}, REGIMES)
+    if name == "main" or os.path.exists(os.path.join(rates.seldir, f"lr_selection_{NS['a57et']}_{name}.json")):
+        new, old = a57_side(name, START, rates, u), a57_side(name, VQC, rates, u)
+        g[f"a57c_{name.lower()}_nohead_vs_vqc"] = (
+            f"{name}: no head - VQC; delta_1 random start, delta_0 near-zero start (recorded), D", "dd",
+            {"a1": nh, "b1": new, "a0": nh, "b0": old}, REGIMES)
+    return g
+
+
+def a57c_evaluate(name, rows):
+    ev = {}
+    for tag, head in (("vs_sinecosine", "sine-cosine"), ("vs_reupload", "re-uploading")):
+        for n in REGIMES:
+            r = get(rows, f"a57c_{name.lower()}_{tag}", "delta", n=n)
+            if r:
+                ev[f"{name} {tag} n={n}"] = {"contrast": r, "reading": nohead_reading(r, head)}
+    ev.update(start_readings(rows, f"a57c_{name.lower()}", ("nohead_vs_vqc",)))
+    return ev
+
+
+def a57b_groups(name, rates, u):
+    """Part B: the contrasts at n = 5 with 1,000 epochs (B_ re-executions) beside the recorded 100."""
+    if u:
+        raise SystemExit("a57b: the long runs exist at the study's clipping only")
+    contrasts = A57B_MAIN if name == "main" else A57B_CONTRASTS
+    side = {a: a57_side(name, a, rates, False) for a in dict.fromkeys(x for _, *ab in contrasts for x in ab)}
+
+    def long_(a):
+        return "B_" + side[a][0], side[a][1]
+    return {f"a57b_{name.lower()}_{tag}": (
+                f"{name}: {tag.replace('_vs_', ' - ')}, n = 5; delta_1 1,000 epochs, delta_0 100 (recorded), D", "dd",
+                {"a1": long_(a), "b1": long_(b), "a0": side[a], "b0": side[b]}, (5,))
+            for tag, a, b in contrasts}
+
+
+def a57b_evaluate(name, rows):
+    ev = {}
+    for tag, _, _ in A57B_MAIN:
+        d1, d0, D = (get(rows, f"a57b_{name.lower()}_{tag}", o) for o in ("delta_1", "delta_0", "D"))
+        if not (d1 and d0 and D):
+            continue
+        same = same_reading(d1, d0)
+        ev[f"{name} {tag}"] = {"long": d1, "recorded": d0, "D": D,
+                               "reading": "robust to the training budget" if same else "depends on the training budget"}
+        if tag == "nocnot_vs_vqc":
+            ev[f"{name} {tag}"]["P57-B"] = "HOLDS" if same else "FAILS"
+    return ev
+
+
 # ================================================================== clinical metrics (descriptive)
 def clinical_family(ctx, groups, B, workers, cache_dir):
     """clinical_metrics.py's metrics and bootstrap on the cells of every contrast of the family."""
@@ -1297,7 +1465,8 @@ def clinical_family(ctx, groups, B, workers, cache_dir):
 # ================================================================== main
 FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a44r": a44r_groups, "a45": a45_groups, "a46p1": a46p1_groups,
             "a46p3": a46p3_groups, "a47": a47_groups, "a49a": a49a_groups, "a52": a52_groups,
-            "a53": a53_groups, "a55a": a55a_groups, "a55b": a55b_groups, "a55c": a55c_groups, "a55f": a55f_groups}
+            "a53": a53_groups, "a55a": a55a_groups, "a55b": a55b_groups, "a55c": a55c_groups, "a55f": a55f_groups,
+            "a57a": a57a_groups, "a57p": a57p_groups, "a57c": a57c_groups, "a57b": a57b_groups}
 
 
 def main():
@@ -1402,6 +1571,10 @@ def main():
             ev = {"a55a": a55a_evaluate, "a55b": a55b_evaluate, "a55c": a55c_evaluate}[args.family](args.setting, rows)
         elif args.family == "a55f":
             ev = a55f_evaluate(rows)
+        elif args.family == "a57p":
+            ev = a57p_evaluate(rows)
+        elif args.family in ("a57a", "a57b", "a57c"):
+            ev = {"a57a": a57a_evaluate, "a57b": a57b_evaluate, "a57c": a57c_evaluate}[args.family](args.setting, rows)
         result["evaluation"] = ev
         print("\n" + "=" * 78 + f"\n{args.family} {args.setting}: PREDICTIONS AND READINGS "
               f"({'confirmatory family of 4, Amendment 55' if args.family == 'a55f' else 'exploratory'})\n" + "=" * 78)

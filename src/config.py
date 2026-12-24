@@ -163,6 +163,10 @@ A49_TUNE_NS, A49_NS = "63_bounded_tune", "64_bounded"         # bounded matched,
 # Amendment 55 (24 December 2026).
 A55_TUNE_NS = ("70_nohead_tune", "71_nohead_pca_tune", "72_unmixed_tune")
 A55_RUN_NS = ("73_nohead", "74_nohead_pca", "75_unmixed", "76_nohead_fresh")
+# Amendment 57 A (24 December 2026): the VQC started from uniform random angles. 78/79 main, learned projection;
+# 80/81 main, frozen PCA; 82/83 the other settings, learned projection (run only if the plan's rule is met).
+A57_TUNE_NS = ("78_start_tune", "80_start_pca_tune", "82_start_ext_tune")
+A57_RUN_NS = ("79_start", "81_start_pca", "83_start_ext")
 A55_LOGREG_NS = "77_logreg"            # logistic regression on the full features (reference)
 
 VQC_LAYERS = 2                 # default depth
@@ -247,6 +251,7 @@ ARM_DISPLAY_NAMES = {
     "quantum_vqc_frozen":     "VQC (single encoding, angles frozen at initialisation)",
     "quantum_vqc_nocnot":     "VQC (single encoding, no CNOTs)",
     "quantum_vqc_unmixed":    "VQC (single encoding, unmixed readout)",      # Amendment 55
+    "quantum_vqc_uniform":    "VQC (single encoding, random start)",         # Amendment 57
     "pca_svm":                "PCA + SVM",
 }
 

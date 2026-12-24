@@ -44,7 +44,8 @@ sys.path.insert(0, HERE)
 a51 = __import__("analyse_amendment51")
 
 BATCH_TUNE = ("57_pca_tune", "59_vqc_gain_tune", "61_sine_elem_tune", "63_bounded_tune",
-              "70_nohead_tune", "71_nohead_pca_tune", "72_unmixed_tune")          # Amendment 55
+              "70_nohead_tune", "71_nohead_pca_tune", "72_unmixed_tune",          # Amendment 55
+              "78_start_tune", "80_start_pca_tune", "82_start_ext_tune")          # Amendment 57
 PROBE_NS = "65_rate_probe"
 MAIN_TUNE = "09_lr_selection"
 

@@ -158,6 +158,8 @@ supports adjoint only.
 
 Re-uploading roughly multiplies circuit depth by R, so expect ~R x the step time.
 """
+import math
+
 import torch
 import torch.nn as nn
 import pennylane as qml
@@ -188,9 +190,13 @@ class VQCHead(nn.Module):
                  diff_method: str = "backprop",
                  init_std: float = 0.1, readout: str = "single",
                  ansatz: str = "strong", ranges=None, entangle: bool = True,
-                 x_strings=None):
+                 x_strings=None, uniform_start: bool = False):
         """x_strings (Amendment 55 B): the wires of the X-string measured for each output, instead of the
-        single X_i. None (default) builds the circuit exactly as before."""
+        single X_i. None (default) builds the circuit exactly as before.
+        uniform_start (Amendment 57 A): the angles start uniform on [0, 2 pi), PennyLane's own default, instead
+        of N(0, init_std^2). The study's normal draw is made first and each value mapped through its own
+        cumulative distribution, so the random stream is used exactly as before and everything drawn after the
+        circuit (projection, classifier) starts as in the same seed's quantum_vqc run: only the angles differ."""
         super().__init__()
         if x_strings is not None:
             x_strings = tuple(tuple(int(w) for w in ws) for ws in x_strings)
@@ -306,6 +312,10 @@ class VQCHead(nn.Module):
             {"weights": weight_shape},
             init_method={"weights": lambda t: nn.init.normal_(t, 0.0, init_std)},
         )
+        if uniform_start:
+            with torch.no_grad():
+                w = self.q_layer.weights
+                w.copy_(2 * math.pi * torch.special.ndtr(w.double() / init_std))
 
     def forward(self, z):
         v = self.q_layer(z)

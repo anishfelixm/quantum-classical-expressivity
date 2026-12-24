@@ -69,7 +69,11 @@ TUNING = {"57_pca_tune": {"settings": SETTINGS, "main": "bank"},
           # Amendment 55 (24 December 2026, before any probe run)
           "70_nohead_tune": {"settings": SETTINGS, "main": "cache"},
           "71_nohead_pca_tune": {"settings": SETTINGS, "main": "bank"},
-          "72_unmixed_tune": {"settings": SETTINGS, "main": "cache"}}
+          "72_unmixed_tune": {"settings": SETTINGS, "main": "cache"},
+          # Amendment 57 (24 December 2026, before any probe run); 82 exists only if its extension rule was met
+          "78_start_tune": {"settings": ("main",), "main": "cache"},
+          "80_start_pca_tune": {"settings": ("main",), "main": "bank"},
+          "82_start_ext_tune": {"settings": E_SETTINGS, "main": None, "optional": True}}
 # One point beyond each end of the grid the plan defines (record of 22 December 2026).
 BEYOND = {"1e+00": 3.0, "3e-05": 1e-5}
 TUNE_SEEDS = (90001, 90002, 90003, 90004, 90005)
@@ -108,9 +112,14 @@ def probe_labels(seldir):
     """Every end-of-grid label of the batch's selections, with the rate one point beyond."""
     out = []
     for ns, T in TUNING.items():
+        have = [os.path.exists(sel_file(seldir, ns, name)) for name in T["settings"]]
+        if T.get("optional") and any(have) and not all(have):
+            raise SystemExit(f"{ns}: selection files for some settings only - finish its S role first")
         for name in T["settings"]:
             p = sel_file(seldir, ns, name)
             if not os.path.exists(p):
+                if T.get("optional"):
+                    continue
                 raise SystemExit(f"{ns} {name}: selection file missing ({p}) - run its S role first")
             sel = json.load(open(p))
             if "end_of_grid" not in sel:
