@@ -158,12 +158,15 @@ def test_predictions_and_readings():
     rows = [_row("a57a_main_start", n, .02, .01, .03) for n in ab.REGIMES]
     t = "a57a_main_vqc_vs_matched"
     rows += [_row(t, 5, .03, .01, .05, out="delta_1"), _row(t, 5, .01, .001, .02, out="delta_0"),
+             _row(t, 5, .02, .01, .03, out="D"), _row(t, 100, .018, .01, .026, out="D"),
              _row(t, 100, .01, .002, .02, out="delta_1"), _row(t, 100, -.008, -.01, -.002, out="delta_0")]
     ev = ab.a57a_evaluate("main", rows)
     assert ev["main random - near-zero start"]["P57-A1"] == "HOLDS"
     assert ev["main random-start VQC - matched, n=100"]["P57-A2"] == "FAILS"
-    assert ev["a57a_main vqc_vs_matched n=5"]["reading"] == "same with either start"
-    assert ev["a57a_main vqc_vs_matched n=100"]["reading"] == "depends on the starting angles"      # both exclude 0, opposite signs
+    assert ev["a57a_main vqc_vs_matched n=5"]["reading"] == "same verdict; its size changes with the starting angles"
+    assert ev["a57a_main vqc_vs_matched n=5"]["reading_first_rule"] == "same with either start"
+    assert ev["a57a_main vqc_vs_matched n=100"]["reading_first_rule"] == "depends on the starting angles"
+    assert ev["a57a_main vqc_vs_matched n=100"]["reading"].startswith("the result depends")       # opposite signs, D excludes 0
     rows[0] = _row("a57a_main_start", 5, -.02, -.03, -.01)
     assert ab.a57a_evaluate("main", rows)["main random - near-zero start"]["P57-A1"] == "FAILS"
 
@@ -198,9 +201,9 @@ def test_part_b_sides_and_readings():
         return [_row("a57b_e1_nocnot_vs_vqc", 5, *d1, out="delta_1"), _row("a57b_e1_nocnot_vs_vqc", 5, *d0, out="delta_0"),
                 _row("a57b_e1_nocnot_vs_vqc", 5, 0, -1, 1, out="D")]
     ev = ab.a57b_evaluate("E1", rows((.03, .01, .05), (.02, .01, .03)))["E1 nocnot_vs_vqc"]
-    assert ev["P57-B"] == "HOLDS" and ev["reading"].startswith("robust")
+    assert ev["P57-B"] == "HOLDS" and ev["reading_first_rule"].startswith("robust")
     ev = ab.a57b_evaluate("E1", rows((.01, -.01, .03), (.02, .01, .03)))["E1 nocnot_vs_vqc"]
-    assert ev["P57-B"] == "FAILS" and ev["reading"].startswith("depends")
+    assert ev["P57-B"] == "FAILS" and ev["reading"].startswith("not resolved")
 
 
 @pytest.mark.parametrize("late,arms", [("E5", 6), ("main", 7)])

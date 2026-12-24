@@ -169,7 +169,7 @@ def test_verdicts_follow_the_plan():
                                (-.01, .001, "FAILS", "HOLDS", "does not explain")):
         e = ab.a55c_evaluate("E1", [_row("a55c_e1_vs_vqc", 5, v, v - .005, v + .005),
                                     _row("a55c_e1_vs_nocnot", 5, c, c - .005, c + .005)])["E1"]
-        assert (e["B-P1"], e["B-P2"]) == (p1, p2) and text in e["reading"]
+        assert (e["B-P1"], e["B-P2"]) == (p1, p2) and text in e["reading_first_rule"]
 
 
 # ------------------------------------------------------------------ Amendment 56

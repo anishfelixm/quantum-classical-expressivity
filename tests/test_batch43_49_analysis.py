@@ -70,11 +70,11 @@ def test_rt_p1_follows_the_predicted_sign(setting, sign):
 def test_a43_reading_robust_vs_depends():
     g = "a43_main_vqc_vs_matched"
     same = ab.a43_evaluate("main", _a43_rows(0.0, -0.01, 0.01, d1=(0.02, 0.005, 0.035), d0=(0.015, 0.004, 0.03)))
-    assert "robust" in same[g]["reading"]
+    assert "robust" in same[g]["reading_first_rule"] and "no effect of the rate rule is shown" in same[g]["reading"]
     flip = ab.a43_evaluate("main", _a43_rows(0.0, -0.01, 0.01, d1=(-0.02, -0.03, -0.01), d0=(0.015, 0.004, 0.03)))
-    assert "depends" in flip[g]["reading"]
+    assert "depends" in flip[g]["reading_first_rule"]
     lost = ab.a43_evaluate("main", _a43_rows(0.0, -0.01, 0.01, d1=(0.01, -0.005, 0.02), d0=(0.015, 0.004, 0.03)))
-    assert "depends" in lost[g]["reading"]
+    assert "depends" in lost[g]["reading_first_rule"] and lost[g]["reading"].startswith("not resolved")
 
 
 def test_a43_table_is_the_plans():
@@ -121,7 +121,8 @@ def test_c_p1_level(tmp_path):
                                           ((0.0, -0.01, 0.01), (0.0, -0.01, 0.01), (False, False))])
 def test_a45_readings(eq, size, key):
     rows = [row("a45_e6_vqc_equalisation", "delta", *eq), row("a45_e6_vqc_size", "delta", *size)]
-    assert ab.a45_evaluate("E6", rows)["E6 vqc"]["reading"] == ab.A45_READINGS[key]
+    e = ab.a45_evaluate("E6", rows)["E6 vqc"]
+    assert e["reading_first_rule"] == ab.A45_READINGS[key] and e["reading"] == ab.A45_READINGS_58[key]
 
 
 # ------------------------------------------------------------------ Amendment 46
@@ -210,11 +211,12 @@ def test_p48_holds_and_fails():
     r = br.gap_stats(holds, rng)
     assert r["P48-1"]["1a"] and r["P48-1"]["1b"] and "consistent with regularisation" in r["reading"]
     assert r["P48-2"]["main"]["blood_lowest"]
-    assert "confidence" in r["A49A"]["E6"]["reading"]           # bounded ~ VQC, below matched
+    assert "need not mean less overfitting" in r["A49A"]["E6"]["reading"]           # bounded ~ VQC, below matched
     assert r["auc_gap_interpretable"]["main " + ab.MATCHED + " bloodmnist n=5"]["interpreted"] is False
     fails = {n: fit_entries(0.2, 0.3, 0.8, 0.05, rng) for n in ab.SETTINGS}
     r = br.gap_stats(fails, rng)
-    assert not r["P48-1"]["1a"] and "not explained by overfitting" in r["reading"]
+    assert not r["P48-1"]["1a"] and "not explained by overfitting" in r["reading_first_rule"]
+    assert "contradicted by" in r["reading"] and "1b main matched_minus_vqc" in r["against"]
 
 
 def test_a49a_second_reading():
@@ -464,7 +466,8 @@ def test_probe_cells_pick_one_label_and_pair_only_the_rate():
     lo = rp50.cells(_rows(3.0, val=lambda c: 0.7), ITEM, 3.0)
     assert rp50.describe(ITEM, c, lo)["reading"].startswith("turns down")
     eq = rp50.describe(ITEM, c, rp50.cells(_rows(3.0), ITEM, 3.0))
-    assert eq["reading"].startswith("still rising")                 # not lower: at or beyond the probe
+    assert eq["reading_first_rule"].startswith("still rising")      # not lower: at or beyond the probe
+    assert eq["reading"].startswith("not resolved")                 # Amendment 58: level is not "rising"
 
 
 def test_probe_cells_stop_on_missing_or_duplicate_runs():

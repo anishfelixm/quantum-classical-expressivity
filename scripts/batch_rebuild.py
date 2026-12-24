@@ -392,8 +392,8 @@ def gap_stats(all_entries, rng):
                                "holds": mv["ci_lo"] > 0 and ms["ci_lo"] > 0}
         bv, bm = paired(BOUNDED, VQC), paired(BOUNDED, MATCHED)
         if bv["ci_lo"] <= 0 <= bv["ci_hi"] and bm["ci_hi"] < 0:
-            reading = ("the smaller gap comes with bounded outputs, not with the VQC's function class: it reflects "
-                       "confidence, not less overfitting")
+            reading = ("bounded outputs alone give a smaller gap than the matched head's, and no difference from the "
+                       "VQC's is shown: the VQC's smaller gap need not mean less overfitting")
         elif bm["ci_lo"] <= 0 <= bm["ci_hi"] and bv["ci_lo"] > 0:
             reading = "the smaller gap is not explained by bounded outputs alone"
         else:
@@ -425,9 +425,20 @@ def gap_stats(all_entries, rng):
     a = all(res["P48-1a"].get(s, {}).get("holds") for s in P48_SETTINGS)
     b = all(res["P48-1b"].get(s, {}).get("holds") for s in P48_SETTINGS)
     c = bool(res["P48-1c"].get("holds"))
+    # Amendment 58: a part whose interval only contains 0 is not evidence against the explanation; one whose
+    # interval lies on the other side of 0 is.
+    against = ([f"1a {s} {d}" for s in P48_SETTINGS for d, r in res["P48-1a"].get(s, {}).get("rows", {}).items()
+                if r["ci_hi"] < 0]
+               + [f"1b {s} {k}" for s in P48_SETTINGS for k in ("matched_minus_vqc", "matched_minus_sine")
+                  if res["P48-1b"].get(s, {}).get(k, {}).get("ci_hi", 0) < 0]
+               + (["1c"] if res["P48-1c"].get("ci_hi", 0) < 0 else []))
+    res["against"] = against
     res["reading"] = ("the BloodMNIST gain goes with a smaller generalisation gap: consistent with regularisation "
                       "(exploratory; association, not cause)" if (a and b and c) else
-                      "the BloodMNIST gain is not explained by overfitting")
+                      "overfitting as the reason for the BloodMNIST gain is contradicted by: " + ", ".join(against)
+                      if against else
+                      "not resolved: overfitting as the reason for the BloodMNIST gain is neither shown nor contradicted")
+    res["reading_first_rule"] = None if (a and b and c) else "the BloodMNIST gain is not explained by overfitting"
     res["P48-1"] = {"1a": a, "1b": b, "1c": c}
     return res
 

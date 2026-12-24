@@ -224,11 +224,41 @@ def mean(d, f):
     return float(np.mean([f(r) for r in d.values()]))
 
 
+# ------------------------------------------------------------------ Amendment 58: what five seeds can tell
+def seed_means(d, f):
+    """{seed: mean of f over the seed's cells}; the cells are the same for every seed."""
+    by = {}
+    for (_, _, s), r in d.items():
+        by.setdefault(s, []).append(f(r))
+    return {s: float(np.mean(v)) for s, v in by.items()}
+
+
+def seed_ci(per_seed):
+    """95% t interval of the mean over the tuning seeds. The seeds are the units: the cells of a seed share its
+    training images' draw, so counting cells would make five seeds look like sixty independent runs."""
+    from scipy.stats import t
+    x = np.asarray(per_seed, float)
+    h = float(t.ppf(0.975, len(x) - 1) * x.std(ddof=1) / np.sqrt(len(x)))
+    return float(x.mean()) - h, float(x.mean()) + h
+
+
+def share_class(part, whole):
+    """'hi', 'lo', 'mid' or None for a share part / whole, from {seed: value}. The point estimate gives the class, as
+    in Amendment 51; it stands only if the interval rules out the opposite class (hi: the share is above LO;
+    lo: below HI; mid: both). Linear in the seeds, so no ratio of noisy numbers is resampled."""
+    s = sorted(whole)
+    share = np.mean([part[i] for i in s]) / np.mean([whole[i] for i in s])
+    above_lo = seed_ci([part[i] - LO * whole[i] for i in s])[0] > 0
+    below_hi = seed_ci([part[i] - HI * whole[i] for i in s])[1] < 0
+    c, ok = (("hi", above_lo) if share >= HI else ("lo", below_hi) if share <= LO else ("mid", above_lo and below_hi))
+    return c if ok else None
+
+
 # ------------------------------------------------------------------ part C
 def part_c_label(it, rec, long_):
     """One label of the C list: its two rates at 100 and at 1,000 epochs on the same 20 cells."""
     out = {"setting": it["setting"], "label": it["label"], "old": it["old"], "selected": it["selected"]}
-    T, V = {}, {}
+    T, V, S = {}, {}, {}
     for tag, lr in (("old", it["old"]), ("selected", it["selected"])):
         a = cells(rec, it, lr, n=5, want=20)
         b = cells(long_, it, lr, n=5, want=20)
@@ -239,6 +269,7 @@ def part_c_label(it, rec, long_):
             raise SystemExit(f"{it['setting']} {it['label']} {lr:.0e}: long runs not PREFIX IDENTICAL: {bad}")
         T[tag] = (mean(a, test), mean(b, test))
         V[tag] = (mean(a, val), mean(b, val))
+        S[tag] = (seed_means(a, test), seed_means(b, test))
         be = [epochs(r) for r in b.values()]
         out[f"{tag}_long_median_epochs"] = float(statistics.median(e for _, e in be))
         out[f"{tag}_long_median_best_epoch"] = float(statistics.median(x + 1 for x, _ in be))
@@ -257,6 +288,10 @@ def part_c_label(it, rec, long_):
         out["reading"] = "rate: more steps at the old rate do not close the gap"
     else:
         out["reading"] = "both: more steps close part of the gap"
+    out["reading_first_rule"] = out["reading"]
+    if share is not None and share_class({s: S["old"][1][s] - S["old"][0][s] for s in S["old"][0]},
+                                         {s: S["selected"][0][s] - S["old"][0][s] for s in S["old"][0]}) is None:
+        out["reading"] = "not resolved: five seeds cannot tell steps from rate here"
     return out
 
 
@@ -289,6 +324,12 @@ def part_b_label(it, rec, grp, f=val):
         out["reading"] = "neither alone: the two together"
     else:
         out["reading"] = "both parts"
+    out["reading_first_rule"] = out["reading"]
+    if gain >= MIN_GAIN:
+        sm = {k: seed_means(s, f) for k, s in sides.items()}
+        d = lambda k: {s: sm[k][s] - sm["both_old"][s] for s in sm[k]}
+        if None in (share_class(d("circuit_new"), d("both_new")), share_class(d("classifier_new"), d("both_new"))):
+            out["reading"] = "not resolved with five seeds"
     return out
 
 

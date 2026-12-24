@@ -422,6 +422,27 @@ def inside(r, m):
     return bool(r and -m <= r["ci_lo"] and r["ci_hi"] <= m)
 
 
+# ================================================================== Amendment 58: when a change is a finding
+def change_reading(d1, d0, D):
+    """Two versions of one contrast (delta_1, delta_0) and their difference on the same draws (D). The first rule
+    (Amendment 43) compared the two verdicts only: two verdicts can differ by noise when nothing changed. A change
+    is now called one only if D's interval excludes 0."""
+    same = bool(np.sign(d1["estimate"]) == np.sign(d0["estimate"]) and excludes0(d1) == excludes0(d0))
+    if excludes0(D):
+        return "same verdict, different size" if same else "depends"
+    return "no change shown" if same else "not resolved"
+
+
+CHANGE_TEXT = {"depends": "the result depends on {x}: the change is shown and the verdict changes",
+               "same verdict, different size": "same verdict; its size changes with {x}",
+               "no change shown": "same verdict; no effect of {x} is shown",
+               "not resolved": "not resolved: the verdict changes, but no effect of {x} is shown"}
+
+
+def change_text(d1, d0, D, x):
+    return CHANGE_TEXT[change_reading(d1, d0, D)].format(x=x)
+
+
 # ================================================================== Amendment 43
 def a43_groups(name, rates, u):
     """Three contrasts at n = 5, each as dd: (per-n) - (pooled) on one draw. R = output D."""
@@ -463,7 +484,8 @@ def a43_evaluate(name, rows):
                      and (not excludes0(d1) or (d1["ci_lo"] > 0) == (d0["ci_lo"] > 0)))
         reading = (f"{name}: the n = 5 result is robust to the rate rule in this setting ({short})" if same_side
                    else f"{name}: the n = 5 result in this setting depends on the rate rule ({short})")
-        e = {"delta_pern": d1, "delta_pooled": d0, "R": R, "reading": reading}
+        e = {"delta_pern": d1, "delta_pooled": d0, "R": R, "reading": change_text(d1, d0, R, "the rate rule"),
+             "reading_first_rule": reading}
         if short == "vqc_vs_matched":
             want_sign = RT_P1[name]
             e["RT-P1"] = {"predicted_sign": want_sign, "holds": bool(np.sign(R["estimate"]) == want_sign)}
@@ -697,8 +719,9 @@ def a52_evaluate(name, rows, rates):
                      and (not excludes0(d1) or (d1["ci_lo"] > 0) == (d0["ci_lo"] > 0)))
         p = pred[f"{name} {bn} n={n}"]
         ev[g] = {"delta_pern": d1, "delta_pooled": d0, "R": R,
-                 "reading": (f"{name} {bn} n = {n}: the result is robust to the rate rule" if same_side else
-                             f"{name} {bn} n = {n}: the result depends on the rate rule"),
+                 "reading": change_text(d1, d0, R, "the rate rule"),
+                 "reading_first_rule": (f"{name} {bn} n = {n}: the result is robust to the rate rule" if same_side else
+                                        f"{name} {bn} n = {n}: the result depends on the rate rule"),
                  "P52": {"predicted_sign": p["predicted_sign"],
                          "holds": (bool(np.sign(R["estimate"]) == p["predicted_sign"])
                                    if p["predicted_sign"] != 0 else None)}}
@@ -817,8 +840,9 @@ def a53_evaluate(name, rows, rates):
                      and (not excludes0(d1) or (d1["ci_lo"] > 0) == (d0["ci_lo"] > 0)))
         p = pred[f"{name} n={n}"]
         ev[g] = {"delta_pern": d1, "delta_pooled": d0, "R": R,
-                 "reading": (f"{name} n = {n}: the result is robust to the rate rule" if same_side else
-                             f"{name} n = {n}: the result depends on the rate rule"),
+                 "reading": change_text(d1, d0, R, "the rate rule"),
+                 "reading_first_rule": (f"{name} n = {n}: the result is robust to the rate rule" if same_side else
+                                        f"{name} n = {n}: the result depends on the rate rule"),
                  "P53": {"predicted_sign": p["predicted_sign"],
                          "holds": (bool(np.sign(R["estimate"]) == p["predicted_sign"])
                                    if p["predicted_sign"] != 0 else None)}}
@@ -857,6 +881,11 @@ def a45_groups(name, rates, u):
     return g
 
 
+A45_READINGS_58 = {(True, False): "an effect of equalising the coordinates is shown; none of their overall size is shown",
+                   (False, True): "an effect of the inputs' overall size is shown; none of equalising them is shown",
+                   (True, True): "both the overall size and the equalisation matter",
+                   (False, False): "neither part alone is resolved at this sample size"}
+# the first rule: it read "contains 0" as "no effect"
 A45_READINGS = {(True, False): "the scaling effect comes from equalising the coordinates, not from their overall size",
                 (False, True): "the scaling effect comes from the overall size of the inputs",
                 (True, True): "both the overall size and the equalisation matter",
@@ -870,7 +899,8 @@ def a45_evaluate(name, rows):
         s = get(rows, f"a45_{name.lower()}_{tag}_size", "delta")
         if e and s:
             ev[f"{name} {tag}"] = {"equalisation": e, "size": s,
-                                   "reading": A45_READINGS[(excludes0(e), excludes0(s))]}
+                                   "reading": A45_READINGS_58[(excludes0(e), excludes0(s))],
+                                   "reading_first_rule": A45_READINGS[(excludes0(e), excludes0(s))]}
     return ev
 
 
@@ -925,6 +955,17 @@ def a46p3_groups(name, rates, u):
                 REGIMES)}
 
 
+def a46_unexplained(J, vqc, I):
+    """H-P2 fails. "Explains less than half" needs J's interval to rule out half of the VQC's excess response (Part
+    1's I, its point estimate); an interval that only contains 0 rules out nothing (Amendment 58)."""
+    if not I:
+        return "not resolved (Part 1's I is not in the file)"
+    most = max(-np.sign(vqc["estimate"]) * J["ci_lo"], -np.sign(vqc["estimate"]) * J["ci_hi"])
+    if most < 0.5 * abs(I["estimate"]):
+        return "the missing input gain explains less than half of the VQC's larger response to scale"
+    return "not resolved: no effect of an input gain is shown, and one that explains half or more is not ruled out"
+
+
 def a46p3_evaluate(name, rows, part1):
     J = get(rows, f"a46p3_{name.lower()}_J", "D")
     vqc = get(rows, f"a46p3_{name.lower()}_J", "delta_0")
@@ -938,7 +979,8 @@ def a46p3_evaluate(name, rows, part1):
         e["H-P2"] = "HOLDS" if hp2 else "FAILS"
         e["reading_if_H-P1_also_holds"] = ("the VQC's larger response to input scale is explained, at least in part, "
                                            "by its lack of a trainable input gain" if hp2 else
-                                           "the missing input gain does not explain the VQC's larger response to scale")
+                                           a46_unexplained(J, vqc, part1[name].get("I")))
+        e["reading_first_rule"] = None if hp2 else "the missing input gain does not explain the VQC's larger response to scale"
     else:
         e["H-P2"] = "descriptive (part 1 found no difference in this setting)"
     return {name: e}
@@ -1051,6 +1093,22 @@ def run_ba(P, y):
     return (balanced_accuracy(y[Bh], np.argmax(P[Bh], 1), C), balanced_accuracy(y[Bh], apply_rule(rule, P[Bh]), C))
 
 
+def a49b_reading(rechosen, change):
+    """Amendment 58. The first rule read every interval not inside +-0.01 as "persists"."""
+    if inside(rechosen, EQUIV):
+        return ("the VQC's advantage in thresholded metrics comes from where its default threshold falls, not from better "
+                "ranking of the images")
+    if rechosen["ci_lo"] > 0:
+        return ("the VQC's thresholded advantage persists with a re-chosen threshold, so it is not only a threshold effect"
+                + ("; part of it is" if change["ci_lo"] > 0 else ""))
+    if rechosen["ci_hi"] < 0:
+        return "with a re-chosen threshold the VQC is behind the matched head"
+    if change["ci_lo"] > 0:
+        return ("re-choosing the threshold removes at least part of the VQC's thresholded advantage, and none is shown "
+                "afterwards")
+    return "not resolved: neither a remaining advantage nor an effect of the threshold is shown"
+
+
 def a49b(ctx, name, rates, B):
     """VQC - matched balanced accuracy at n = 5 on half B: argmax and re-chosen rule. Seed bootstrap within cells
     (B draws), pooled with equal weight over datasets."""
@@ -1083,11 +1141,18 @@ def a49b(ctx, name, rates, B):
                          for _ in range(B)])
         st = ft.ci_p(obs, reps, B)
         out[rule] = dict(st, per_dataset={ds: float(D[i].mean()) for i, ds in enumerate(dsets)})
+    # Amendment 58: the change itself (argmax rule - re-chosen rule), on common seed draws
+    C = np.array([[(per[("v", ds, s)][0] - per[("m", ds, s)][0]) - (per[("v", ds, s)][1] - per[("m", ds, s)][1])
+                   for s in seeds] for ds in dsets])
+    rng = np.random.default_rng(ft.cell_seed("a49b-change", {"dataset": name, "regime": "5"}))
+    out["change"] = ft.ci_p(float(C.mean(1).mean()), np.array(
+        [np.mean([C[i, rng.integers(0, len(seeds), len(seeds))].mean() for i in range(len(dsets))]) for _ in range(B)]), B)
     r = out["rechosen"]
     if name in ("E5", "E6"):
         holds = inside(r, EQUIV)
         out["P49-B1"] = "HOLDS" if holds else "FAILS"
-        out["reading"] = ("the VQC's advantage in thresholded metrics comes from where its default threshold falls, "
+        out["reading"] = a49b_reading(r, out["change"])
+        out["reading_first_rule"] = ("the VQC's advantage in thresholded metrics comes from where its default threshold falls, "
                           "not from better ranking of the images" if holds else
                           "the VQC's thresholded advantage persists with a re-chosen threshold, so it is not only a "
                           "threshold effect")
@@ -1097,6 +1162,7 @@ def a49b(ctx, name, rates, B):
     for rule in ("argmax", "rechosen"):
         print(f"    {rule:9s} {show(out[rule])}  per dataset "
               + "  ".join(f"{d[:-5]} {v:+.4f}" for d, v in out[rule]["per_dataset"].items()))
+    print(f"    change    {show(out['change'])}  (argmax rule - re-chosen rule)")
     print(f"    P49-B1: {out['P49-B1']}" + (f" -> {out['reading']}" if "reading" in out else ""))
     return out
 
@@ -1214,10 +1280,64 @@ def a55c_evaluate(name, rows):
         return {}
     p1, p2 = v["ci_lo"] > 0, inside(c, EQUIV)
     return {name: {"vs_vqc": v, "vs_nocnot": c, "B-P1": "HOLDS" if p1 else "FAILS", "B-P2": "HOLDS" if p2 else "FAILS",
-                   "reading": ("the VQC's deficit against the circuit without CNOTs comes from what is measured after "
+                   "reading": "see family a55s (Amendment 58: B-P2's margin is too narrow for the noise at n = 5)",
+                   "reading_first_rule": ("the VQC's deficit against the circuit without CNOTs comes from what is measured after "
                                "the CNOTs, not from entanglement as such" if p1 and p2 else
                                "the readout explains part of the deficit" if p1 else
                                "the readout does not explain the deficit")}}
+
+
+def a55s_cells(ctx, rates, u):
+    """Amendment 58, B-P3: one cell per dataset at n = 5 holding the three circuits of every setting, so that the
+    five settings are resampled with common seeds and common test images (they share both)."""
+    sides = {f"{t}|{name}": a55_learned(name, arm, rates, u)
+             for name in SETTINGS for t, arm in (("um", UNMIXED), ("vq", VQC), ("nc", NOCNOT))}
+    return load_cells(ctx, sides, (5,), "a55s")
+
+
+def stat_share(cell, idx, ss):
+    """Per setting, then averaged over the settings: readout = unmixed - VQC, deficit = no-CNOT - VQC, and
+    half = readout - deficit / 2 (above 0: the readout explains more than half of the deficit)."""
+    y = cell["y"][idx]
+    A = {t: ft._nanmean(ft.auc_batch(y, a[ss][:, idx])) for t, a in cell["arms"].items()}
+    ro = np.array([A[f"um|{x}"] - A[f"vq|{x}"] for x in SETTINGS])
+    de = np.array([A[f"nc|{x}"] - A[f"vq|{x}"] for x in SETTINGS])
+    ro, de = np.append(ro, ro.mean()), np.append(de, de.mean())
+    return np.concatenate([ro, de, ro - de / 2])
+
+
+STATS["share"] = (stat_share, tuple(f"{o}|{x}" for o in ("readout", "deficit", "half") for x in SETTINGS + ("all five",)))
+
+
+def share_reading(readout, deficit, half, remaining):
+    if not deficit["ci_lo"] > 0:
+        return "no deficit of the VQC against the circuit without CNOTs is shown here: nothing to explain"
+    if half["ci_lo"] > 0:
+        return ("more than half of the VQC's deficit against the circuit without CNOTs comes from what is measured after "
+                "the CNOTs, not from entanglement as such"
+                + ("; no remaining deficit is shown" if remaining["ci_lo"] <= 0 else "; a smaller deficit remains"))
+    part = "the readout explains part of the deficit" if readout["ci_lo"] > 0 else "no effect of the readout is shown"
+    if half["ci_hi"] < 0:
+        return part + ", and less than half of it"
+    return part + "; whether it explains more than half is not resolved"
+
+
+def a55s_evaluate(obs, reps, B):
+    """obs, reps: per dataset. Pooled with equal weight over the datasets, as every other contrast."""
+    o, r = ft._nanmean(np.stack(obs), 0), ft._nanmean(np.stack(reps), 0)
+    k = len(SETTINGS) + 1
+    ev = {}
+    for i, x in enumerate(SETTINGS + ("all five",)):
+        ro, de, ha = (ft.ci_p(o[j * k + i], r[:, j * k + i], B) for j in range(3))
+        rem = ft.ci_p(o[k + i] - o[i], r[:, k + i] - r[:, i], B)
+        e = {"readout (unmixed - VQC)": ro, "deficit (no-CNOT - VQC)": de, "readout - deficit/2": ha,
+             "remaining (no-CNOT - unmixed)": rem, "B-P3": "HOLDS" if de["ci_lo"] > 0 and ha["ci_lo"] > 0 else "FAILS",
+             "reading": share_reading(ro, de, ha, rem)}
+        if de["ci_lo"] > 0:
+            q = r[:, i] / r[:, k + i]
+            e["share explained"] = f"{o[i] / o[k + i]:.2f} [{np.nanquantile(q, .025):.2f}, {np.nanquantile(q, .975):.2f}]"
+        ev[x] = e
+    return ev
 
 
 def a55f_groups(name, rates, u):
@@ -1301,15 +1421,16 @@ def same_reading(d1, d0):
 
 
 def start_readings(rows, prefix, tags):
-    """Per contrast and n: does it read the same with either start?"""
+    """Per contrast and n: does it read the same with either start? (Amendment 58's rule; the first one beside)"""
     ev = {}
     for tag in tags:
         for n in REGIMES:
-            d1, d0 = (get(rows, f"{prefix}_{tag}", o, n=n) for o in ("delta_1", "delta_0"))
-            if d1 and d0:
+            d1, d0, D = (get(rows, f"{prefix}_{tag}", o, n=n) for o in ("delta_1", "delta_0", "D"))
+            if d1 and d0 and D:
                 ev[f"{prefix} {tag} n={n}"] = {
-                    "random_start": d1, "near_zero_start": d0,
-                    "reading": "same with either start" if same_reading(d1, d0) else "depends on the starting angles"}
+                    "random_start": d1, "near_zero_start": d0, "D": D,
+                    "reading": change_text(d1, d0, D, "the starting angles"),
+                    "reading_first_rule": "same with either start" if same_reading(d1, d0) else "depends on the starting angles"}
     return ev
 
 
@@ -1327,7 +1448,11 @@ def a57a_evaluate(name, rows):
     r5, m100 = get(rows, f"{pre}_start", "delta", n=5), get(rows, f"{pre}_vqc_vs_matched", "delta_1", n=100)
     size = start_size(rows, f"{pre}_start")
     if r5 and size:
-        ev[f"{name} random - near-zero start"] = {"n=5": r5, "P57-A1": "HOLDS" if r5["ci_lo"] > 0 else "FAILS", **size}
+        ev[f"{name} random - near-zero start"] = {
+            "n=5": r5, "P57-A1": "HOLDS" if r5["ci_lo"] > 0 else "FAILS",
+            "P57-A1 reading": ("a random start does better at n = 5" if r5["ci_lo"] > 0 else
+                               "no gain above 0.01 AUC from a random start: the readout idea loses support"
+                               if r5["ci_hi"] < START_MARGIN else "not resolved"), **size}
         if name == "main":
             yes = bool(size["moves_more_than_0.01_at_n"])
             ev["extension"] = {"extend": yes, "reading": (
@@ -1416,7 +1541,9 @@ def a57b_evaluate(name, rows):
             continue
         same = same_reading(d1, d0)
         ev[f"{name} {tag}"] = {"long": d1, "recorded": d0, "D": D,
-                               "reading": "robust to the training budget" if same else "depends on the training budget"}
+                               "reading": change_text(d1, d0, D, "the training budget"),
+                               "reading_first_rule": ("robust to the training budget" if same else
+                                                      "depends on the training budget")}
         if tag == "nocnot_vs_vqc":
             ev[f"{name} {tag}"]["P57-B"] = "HOLDS" if same else "FAILS"
     return ev
@@ -1472,7 +1599,7 @@ FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a44r": a44r_groups, "a45": 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--family", required=True,
-                    choices=sorted(FAMILIES) + ["a44b", "a44c", "a49b", "a52t", "a53t"])
+                    choices=sorted(FAMILIES) + ["a44b", "a44c", "a49b", "a52t", "a53t", "a55s"])
     ap.add_argument("--setting", default=None, choices=SETTINGS)
     ap.add_argument("--selection-dir", required=True)
     ap.add_argument("--cache-dir", default=None)
@@ -1528,6 +1655,14 @@ def main():
         for name, e in v.items():
             print(f"  {name:5s} " + json.dumps(e))
         result["verdicts"] = v
+    elif args.family == "a55s":
+        args.cache_dir = args.cache_dir or os.path.join(root, "batch_stats_cache")
+        cells = a55s_cells(ctx, rates, args.unclipped)
+        ev = a55s_evaluate(*compute("a55s", cells, "share", args.B, args.workers, args.cache_dir), args.B)
+        result["evaluation"] = ev
+        print("\na55s: DOES THE READOUT EXPLAIN THE DEFICIT? n = 5 (B-P3, Amendment 58; exploratory)")
+        for x, e in ev.items():
+            print(f"{x}: " + json.dumps({k: (show(v) if isinstance(v, dict) else v) for k, v in e.items()}))
     elif args.family == "a49b":
         if args.unclipped:
             raise SystemExit("a49b reads stored predictions; its runs are the recorded ones (no clipping view)")

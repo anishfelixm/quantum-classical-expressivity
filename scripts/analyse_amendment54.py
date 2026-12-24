@@ -66,7 +66,7 @@ def curves(rows):
             continue
         rate = f"{float(k['lr']):.0e}"
         out.setdefault((a51.setting_of(k), a51.label_of(k)), {}).setdefault(rate, {}).setdefault(
-            int(k["regime"]), []).append((float(r["val_auc"]), float(r["test_metrics"]["auc"])))
+            int(k["regime"]), []).append((float(r["val_auc"]), float(r["test_metrics"]["auc"]), int(k["seed"])))
     return out
 
 
@@ -79,12 +79,12 @@ def describe(name, label, c, selected):
     counts = {rate: sum(len(v) for v in by_n.values()) for rate, by_n in c.items()}
     if len(set(counts.values())) != 1:
         raise SystemExit(f"{name} {label}: unequal cells per rate {counts} - not the same cells on every side")
-    val = {r: float(np.mean([v for x in by_n.values() for v, _ in x])) for r, by_n in c.items()}
-    tst = {r: float(np.mean([t for x in by_n.values() for _, t in x])) for r, by_n in c.items()}
+    val = {r: float(np.mean([v for x in by_n.values() for v, _, _ in x])) for r, by_n in c.items()}
+    tst = {r: float(np.mean([t for x in by_n.values() for _, t, _ in x])) for r, by_n in c.items()}
     per_n = {}
     for n in sorted({n for by_n in c.values() for n in by_n}):
-        vn = {r: float(np.mean([v for v, _ in by_n[n]])) for r, by_n in c.items() if n in by_n}
-        tn = {r: float(np.mean([t for _, t in by_n[n]])) for r, by_n in c.items() if n in by_n}
+        vn = {r: float(np.mean([v for v, _, _ in by_n[n]])) for r, by_n in c.items() if n in by_n}
+        tn = {r: float(np.mean([t for _, t, _ in by_n[n]])) for r, by_n in c.items() if n in by_n}
         per_n[str(n)] = {"val": vn, "test": tn, "val_peak": peak(vn), "test_peak": peak(tn)}
     vp, tp = peak(val), peak(tst)
     sel = f"{float(selected):.0e}" if selected is not None else vp
@@ -94,7 +94,19 @@ def describe(name, label, c, selected):
         reading = "test peaks lower: the validation score favoured a higher rate than the test AUC does"
     else:
         reading = "test peaks higher: the validation score favoured a lower rate than the test AUC does"
-    return {"setting": name, "label": label, "cells_per_rate": next(iter(counts.values())), "val": val, "test": tst,
+    first, ci = reading, None
+    if tp != sel and sel in c:
+        # Amendment 58: a peak elsewhere is a finding only if its lead over the selected rate is more than seed noise
+        by = {r: {} for r in (tp, sel)}
+        for r in by:
+            for x in c[r].values():
+                for _, t, s in x:
+                    by[r].setdefault(s, []).append(t)
+        ci = a51.seed_ci([np.mean(by[tp][s]) - np.mean(by[sel][s]) for s in sorted(by[sel])])
+        if ci[0] <= 0:
+            reading = "not resolved: the test AUC at the two rates is not told apart by the tuning seeds"
+    return {"reading_first_rule": first, "test_peak_minus_selected_ci": ci,
+            "setting": name, "label": label, "cells_per_rate": next(iter(counts.values())), "val": val, "test": tst,
             "val_peak": vp, "test_peak": tp, "selected": sel, "per_n": per_n, "reading": reading}
 
 

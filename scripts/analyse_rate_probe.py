@@ -47,6 +47,7 @@ and grow in others, e.g. E5 pca). No p-value, no interval: five tuning seeds and
 cell support a description, not a test.
 """
 import argparse
+import importlib
 import json
 import os
 import sys
@@ -183,6 +184,16 @@ def describe(item, at_sel, at_probe, check_file=True):
             groups.setdefault(str(c[pos]), []).append(x)
         by[dim] = {g: float(np.mean(v)) for g, v in groups.items()}
     lower = m_probe < m_sel
+    # Amendment 58: the five tuning seeds are the units; a difference within their noise is not read either way
+    by_seed = {}
+    for c, x in zip(keys, d):
+        by_seed.setdefault(c[2], []).append(x)
+    ci = importlib.import_module("analyse_amendment51").seed_ci([np.mean(v) for v in by_seed.values()])
+    unclear = ci[0] <= 0 <= ci[1]
+    first = ("turns down: the selected rate is the highest of the rates tried, the next point lower" if lower else
+             f"still rising: the optimum lies at or beyond {item['probe']:.0e}; every confirmatory result of this arm "
+             f"is from an arm run below its optimum, by at least {float(np.mean(d)):+.4f} test AUC on the tuning seeds "
+             f"(its contrasts are conservative against it)")
     return {"setting": item["setting"], "label": item["label"], "tune_ns": item["tune_ns"],
             "selected": item["selected"], "probe": item["probe"], "cells": len(keys),
             "statistic": "test AUC of the validation-selected checkpoint (Amendment 54)",
@@ -190,12 +201,9 @@ def describe(item, at_sel, at_probe, check_file=True):
             "val_selected": v_sel, "val_probe": v_probe, "val_difference": v_probe - v_sel,
             "cells_higher": int(np.sum(d > 0)), "cells_lower": int(np.sum(d < 0)), "cells_equal": int(np.sum(d == 0)),
             "by_dataset": by["dataset"], "by_n": by["n"],
-            "reading": ("turns down: the selected rate is the highest of the rates tried, the next point lower"
-                        if lower else
-                        f"still rising: the optimum lies at or beyond {item['probe']:.0e}; every "
-                        f"confirmatory result of this arm is from an arm run below its optimum, by at "
-                        f"least {float(np.mean(d)):+.4f} test AUC on the tuning seeds (its contrasts are "
-                        f"conservative against it)")}
+            "seed_ci": ci,
+            "reading_first_rule": first,
+            "reading": "not resolved: the two rates are not told apart by the tuning seeds" if unclear else first}
 
 
 def main():
