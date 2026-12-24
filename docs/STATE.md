@@ -19,8 +19,14 @@
   Z7B. (C) Two no-head contrasts on saved runs: Z7C. (D) A table of every fixed
   setting and how it was checked. New datasets were considered and not run. The
   main-setting head differences come mostly from the two multi-class sets.
-  The experiments are not declared closed: a result that shows something new and
-  important is followed up by a dated amendment.
+- **Order (record of 24 December, 15:43):** T5AC, S5A, R5FC, L5F, U5F, Z5F; then
+  T5CQ and T7AQ with their S, R, L, U, V and Z roles; then the rest.
+- **Closing:** run everything planned, review all results once, test or state as
+  open each unexpected item, then close.
+- **To add to the paper's limits:** test images treated as independent (no patient
+  identifiers in MedMNIST); seeds share training images (BreastMNIST n = 100);
+  Adam and its schedule, batch size, encoding axis. The no-head and no-CNOT
+  results are replications (Duong et al. 2026).
 - Namespaces: 70-72 (tuning), 73-76 (runs), 77 (logistic regression); 78, 80, 82
   (tuning) and 79, 81, 83 (runs) for the random start. Amendment 50's probe (P50Q,
   P50C) waits for S5A, S5B, S5C, S7A and S7P as well.

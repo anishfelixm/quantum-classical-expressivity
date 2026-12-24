@@ -4577,3 +4577,29 @@ The optimiser, its schedule, the batch size and the encoding axis are not yet na
 **Cost** (measured rates, re-execution included). Part A: about 16 session-hours for the main setting, half of it for the frozen projection; about 30 more only if the rule is met. Part B: up to about 6. Part C: minutes. Amendment 50's probe and Amendment 54's table cover the new tuning runs too, so the probe waits for their selections. The cut order of Amendment 55 stands.
 
 **Approved** by the PI on 24 December 2026: the epoch check between 14:52 and 15:00 IST; the random start in the main setting with its rule for the other settings, and then the frozen projection, between 15:13 and 15:19 IST. Its predictions and readings, and Parts C and D, were written after those answers; committing this text is the PI's approval of them.
+
+---
+
+## Record of 24 December 2026 (15:43 IST): two statistical assumptions stated as limits, prior work on two controls, the order of the runs, and how the experiments close (no analysis changed)
+
+Written after a fourth pass over the study, before any run of Amendments 55, 56 or 57. **Approved** by the PI at 15:43 IST.
+
+**1. Test images are treated as independent.** The nested bootstrap resamples test images one by one, but one patient can have given several. MedMNIST releases no patient identifiers for the study's datasets, so patients cannot be resampled, and an overlap of patients between training and test images cannot be excluded either; the latter reaches every arm alike. The intervals may therefore be too narrow. How much this could matter was estimated from the committed logs (exploratory, approximate): the share of each contrast's variance that comes from test images (the reported nested interval against the standard error over seeds alone), and the factor by which that part would have to grow before the interval reaches zero.
+
+| Contrast (main setting, 40 seeds) | Share from test images | Factor |
+|---|---|---|
+| VQC - matched, n = 5 | 4% | 13 |
+| Re-upload - VQC, n = 10 | 35% | 4 |
+| Re-upload - VQC, n = 20, 50, 100 | 30%, 19%, 20% | 20, 29, 69 |
+| VQC - sine-cosine, n = 10 | 46% | 18 |
+| VQC - sine-cosine, n = 20, 50, 100 | 38%, 21%, 32% | 42, 145, 71 |
+
+The re-uploading result at n = 10 is the one this assumption could overturn most easily. The paper states the limit and gives this table.
+
+**2. Seeds share training images.** Every seed draws its n images per class from the same training split. For BreastMNIST at n = 100 two seeds share, on average, 68% of the malignant class (147 images) and 47% averaged over its two classes; in the other datasets at most 12% of any class at n = 100, and at n = 5 at most 3% anywhere. The seeds are valid draws from these datasets, so the intervals hold for these datasets, but they are not independent evidence about new data sources. The fresh seeds (Amendments 35, 55) are new draws from the same training pool with the same test images. The paper states both.
+
+**3. Prior work on two controls.** Duong et al. (2026), already cited, compared a circuit head with a head without the circuit and found the circuit 7.8 points lower; the literature check of 22 December had recorded only its CNOT result. Amendment 55's no-head comparison is therefore a replication, over more settings, sizes and seeds, and is reported as one, like the no-CNOT comparison. That a circuit of CNOTs alone turns each output into one product of sines and cosines of the inputs is stated by Plodzien (arXiv:2610.37116) for a fixed, untrained circuit and is cited where Amendment 55 B's motivation is given. The two tests for which no earlier study was found, by a search that was not exhaustive, are Amendment 55 B (the same circuit with other measured operators) and Amendment 57 A (random against near-zero starting angles).
+
+**4. Order of the runs.** The fresh-seed test first, as Amendment 55 says (`T5AC`, `S5A`, `R5FC`, `L5F`, `U5F`, `Z5F`); then `T5CQ` and `T7AQ` with the roles that follow from them, before the rest of the batch. Only the order changes. The cut order of Amendment 55 stands.
+
+**5. How the experiments close.** (a) Everything planned is run and analysed. (b) All results are then reviewed once, together, and everything unexpected is listed. (c) Each item on that list is either tested, by a dated amendment written before its runs, or stated in the paper as open. (d) When the list is empty the experiments are closed. An actual error is corrected at any time.
