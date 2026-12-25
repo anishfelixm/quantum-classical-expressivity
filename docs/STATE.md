@@ -30,6 +30,9 @@
   December, 09:40 IST). `R5FC`, then `R5AC`, run at the commit of that record.
 - **Rates of the changed readout and the random start:** recorded in the plan (25
   December, 11:07 IST). `R5CQ` and `R7AQ` run at the commit of that record.
+- **Analysis roles, 25 December:** a Z role now builds only the unclipped views
+  its family reads, and a checked view is kept on Drive (`stage3/views`) as its
+  list of links. Time only: no number changes. Z roles use this commit or later.
 - **Order (record of 24 December, 15:43):** T5AC, S5A, R5FC, L5F, U5F, Z5F; then
   T5CQ and T7AQ with their S, R, L, U, V and Z roles; then the rest.
 - **Closing:** run everything planned, review all results once, test or state as

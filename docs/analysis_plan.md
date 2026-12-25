@@ -4726,3 +4726,9 @@ Written after roles `S5C` and `S7A` (both at `f83f94f`), and **before any run** 
 - All are inside the grid: no edge extension, nothing added to Amendment 50's list.
 - Every selected rate equals the plain VQC's rate in the same setting (record of 23 December). So neither comparison with the VQC mixes in a change of rate.
 - Used by roles `R5CQ` and `R7AQ`. No prediction, reading or test changes.
+
+---
+
+## Record of 25 December 2026 (14:43 IST): the learning rate selected for the random start, frozen PCA (Amendment 57 A, main setting)
+
+Written after role `S7P` (at `f83f94f`), and **before any run** of `81_start_pca`. `quantum_vqc_uniform` with `pca`: **1**, after two rounds of the edge rule (3e-1, then 1). Validation AUC by rate, 1e-1 / 3e-1 / 1: 0.8608 / 0.8636 / 0.8709, still rising at the last point the plan defines. It is used, reported as "at the end of the extended grid", and joins Amendment 50's list (one rate beyond, 3; validation only). The plain VQC selected the same rate, 1, on this projection, so `R7PQ`'s comparison with it does not mix in a change of rate. No prediction, reading or test changes.
