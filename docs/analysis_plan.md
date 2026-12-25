@@ -4708,3 +4708,21 @@ Written after role `S5A` (at `f83f94f`), and **before any run** of `73_nohead` o
 - Main, no head: 3e-2 is also the rate that Amendment 18 used.
 - Near tie: E1, no head, validation AUC 0.9335 at 1e-2 and 0.9326 at 3e-2. The rule's choice, 1e-2, is used.
 - The fresh-seed test (`R5FC`) uses main's rates; `R5AC` uses each setting's. No prediction, reading or test changes.
+
+---
+
+## Record of 25 December 2026 (11:07 IST): the learning rates selected for the changed readout and the random start (Amendments 55 B and 57 A, learned projection)
+
+Written after roles `S5C` and `S7A` (both at `f83f94f`), and **before any run** of `75_unmixed` or `79_start`. Tuning complete: 1,800 runs of `72_unmixed_tune`, 360 of `78_start_tune`. Selection as fixed, with Amendment 33's edge rule.
+
+| Setting | `quantum_vqc_unmixed` | `quantum_vqc_uniform` |
+|---|---|---|
+| main | 1e-2 | 1e-2 |
+| E6 | 3e-3 | not tuned (runs only if `Z7A` says so) |
+| E1 | 1e-2 | not tuned |
+| E2 | 3e-3 | not tuned |
+| E5 | 1e-3 | not tuned |
+
+- All are inside the grid: no edge extension, nothing added to Amendment 50's list.
+- Every selected rate equals the plain VQC's rate in the same setting (record of 23 December). So neither comparison with the VQC mixes in a change of rate.
+- Used by roles `R5CQ` and `R7AQ`. No prediction, reading or test changes.

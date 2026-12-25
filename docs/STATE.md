@@ -28,6 +28,8 @@
   `f83f94f`); `58_pca_retuned` at 6,000 (circuit parts 1/4 and 2/4 done).
 - **Rates of the no-head model and the rank-2 head:** recorded in the plan (25
   December, 09:40 IST). `R5FC`, then `R5AC`, run at the commit of that record.
+- **Rates of the changed readout and the random start:** recorded in the plan (25
+  December, 11:07 IST). `R5CQ` and `R7AQ` run at the commit of that record.
 - **Order (record of 24 December, 15:43):** T5AC, S5A, R5FC, L5F, U5F, Z5F; then
   T5CQ and T7AQ with their S, R, L, U, V and Z roles; then the rest.
 - **Closing:** run everything planned, review all results once, test or state as
