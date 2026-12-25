@@ -26,6 +26,8 @@
   `R46Q`, `R47C` and `R49C` run at the commit of that record or a later one.
 - **Runs, 25 December, 09:06 IST:** `72_unmixed_tune` complete (1,800, at
   `f83f94f`); `58_pca_retuned` at 6,000 (circuit parts 1/4 and 2/4 done).
+- **Rates of the no-head model and the rank-2 head:** recorded in the plan (25
+  December, 09:40 IST). `R5FC`, then `R5AC`, run at the commit of that record.
 - **Order (record of 24 December, 15:43):** T5AC, S5A, R5FC, L5F, U5F, Z5F; then
   T5CQ and T7AQ with their S, R, L, U, V and Z roles; then the rest.
 - **Closing:** run everything planned, review all results once, test or state as

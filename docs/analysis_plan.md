@@ -4689,3 +4689,22 @@ Written after roles `S46`, `S47` and `S49`, and **before any confirmatory run** 
 - **End of the grid.** No label. These selections add nothing to Amendment 50's list.
 - **Near tie.** `matched_bounded` in E1: validation AUC 0.9091 at 1e-2 and 0.9081 at 3e-3. The rule's choice, 1e-2, is used.
 - The confirmatory runs use these rates: roles `R46Q`, `R47C` and `R49C`. No prediction, reading or test changes.
+
+---
+
+## Record of 25 December 2026 (09:40 IST): the learning rates selected for the no-head model and the rank-2 head (Amendments 55 and 56, learned projection)
+
+Written after role `S5A` (at `f83f94f`), and **before any run** of `73_nohead` or `76_nohead_fresh`. Tuning: 3,600 runs of `70_nohead_tune`, complete. Selection as fixed: highest validation AUC averaged over the tuning cells, with Amendment 33's edge rule.
+
+| Setting | `linear` (no head) | `low_rank` (rank 2) |
+|---|---|---|
+| main | 3e-2 | 3e-3 |
+| E6 | 3e-3 | 1e-3 |
+| E1 | 1e-2 | 3e-3 |
+| E2 | 3e-3 | 1e-3 |
+| E5 | 3e-3 | 1e-3 |
+
+- All ten are inside the grid: no edge extension, nothing added to Amendment 50's list.
+- Main, no head: 3e-2 is also the rate that Amendment 18 used.
+- Near tie: E1, no head, validation AUC 0.9335 at 1e-2 and 0.9326 at 3e-2. The rule's choice, 1e-2, is used.
+- The fresh-seed test (`R5FC`) uses main's rates; `R5AC` uses each setting's. No prediction, reading or test changes.
