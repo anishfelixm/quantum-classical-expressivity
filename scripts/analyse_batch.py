@@ -1596,6 +1596,19 @@ FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a44r": a44r_groups, "a45": 
             "a57a": a57a_groups, "a57p": a57p_groups, "a57c": a57c_groups, "a57b": a57b_groups}
 
 
+def views_of(family, name, rates):
+    """The sources whose X_ view a family reads in its pass without clipping, from the family's own groups, so the
+    list cannot differ from what the analysis opens. Building a view reads every record of its source again; the
+    notebook built all eight or more for every role, though a role reads only some of them."""
+    if family == "a55s":
+        out = set()
+        for st in SETTINGS:
+            out |= set(views_of("a55c", st, rates))
+        return sorted(out)
+    groups = FAMILIES[family](name, rates, True)
+    return sorted({ns[2:] for _, _, sides, _ in groups.values() for ns, _ in sides.values() if ns.startswith("X_")})
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--family", required=True,
@@ -1610,7 +1623,12 @@ def main():
     ap.add_argument("--unclipped", action="store_true")
     ap.add_argument("--clinical", action="store_true",
                     help="the clinical metrics of the family's contrasts (descriptive; recorded runs)")
+    ap.add_argument("--list-views", action="store_true",
+                    help="print the X_ views the family reads in its pass without clipping, and stop")
     args = ap.parse_args()
+    if args.list_views:
+        print("VIEWS " + " ".join(views_of(args.family, args.setting, Rates(args.selection_dir, ft.Ctx().config.ARTIFACT_ROOT))))
+        return
     if args.clinical and (args.unclipped or args.family not in FAMILIES):
         raise SystemExit("--clinical: recorded runs, and a family of AUC contrasts")
     ctx = ft.Ctx()

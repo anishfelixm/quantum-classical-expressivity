@@ -906,7 +906,7 @@ def test_a53_and_a46_in_the_notebook():
     assert '"Z53T", "Z53",' in c1
     assert '"## Amendment 53" in plan' in c3 and '"Z46A", "Z46B"' in c3
     assert 'extra=" --with-tanh" if (m and r["arm"] == MATCHED) else ""' in c8
-    assert 'complete(RUNS["44"]); views(RUNS["44"])\n        fam("a46p1", SETTINGS)' in c8
+    assert 'complete(RUNS["44"])\n        fam("a46p1", SETTINGS)' in c8
     assert "_n{'-'.join(regimes) if len(regimes) < 5 else 'all'}" in c8
 
 
