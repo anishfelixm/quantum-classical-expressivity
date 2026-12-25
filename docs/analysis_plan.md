@@ -4670,3 +4670,22 @@ Sound as worded: the frozen projection (learned minus frozen lead: +0.044 [+0.02
 - Chen et al. (arXiv:2611.10801): a circuit equivalent to the same circuit frozen near zero; the network without a circuit ahead in point estimate only.
 
 **Approved** by the PI on 24 December 2026: points 2 and 3 at 16:49 IST; points 1 and 4 to 7 between 16:49 and 16:52 IST. Points 8 and 9 were found after that, in the further search he asked for at 16:52 IST. They apply the same principle and take effect with his commit of this text.
+
+---
+
+## Record of 25 December 2026: the learning rates selected for Amendments 46 (part 3), 47 (part 2) and 49 A
+
+Written after roles `S46`, `S47` and `S49`, and **before any confirmatory run** of `60_vqc_gain`, `62_sine_elem` or `64_bounded`. Read from the selection files on 25 December (09:06 IST). Selection as fixed: highest validation AUC averaged over the tuning cells (seeds 90001 to 90005, n = 5, 20, 100, four datasets), with Amendment 33's edge rule.
+
+| Setting | `quantum_vqc_gain`, `pca` | `quantum_vqc_gain`, `pca_scaled` | `sine_elementwise`, learned | `matched_bounded`, learned |
+|---|---|---|---|---|
+| main | 3e-1 | 3e-1 | 1e-2 | 1e-2 (Amendment 33) |
+| E6 | 3e-1 | 3e-1 | 3e-3 | 3e-3 |
+| E1 | 3e-1 | 3e-1 | 1e-2 | 1e-2 |
+| E2 | 1e-1 | 3e-1 | 3e-3 | 3e-3 |
+| E5 | 3e-1 | 3e-1 | 1e-3 | 3e-3 |
+
+- **Edge extensions.** `quantum_vqc_gain`: two rounds (3e-1, then 1) for every label except E2 `pca` (one round, 3e-1). None for the other two arms.
+- **End of the grid.** No label. These selections add nothing to Amendment 50's list.
+- **Near tie.** `matched_bounded` in E1: validation AUC 0.9091 at 1e-2 and 0.9081 at 3e-3. The rule's choice, 1e-2, is used.
+- The confirmatory runs use these rates: roles `R46Q`, `R47C` and `R49C`. No prediction, reading or test changes.

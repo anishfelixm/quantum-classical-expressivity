@@ -22,6 +22,10 @@
 - **Amendment 58:** readings corrected so that an unclear result is never read as
   a finding; first rules printed beside. T5CQ's question is now B-P3 (Z5C, family
   a55s). No run changes. Every Z role and T5CQ need this commit or a later one.
+- **Rates of Amendments 46, 47 and 49 A:** recorded in the plan (25 December).
+  `R46Q`, `R47C` and `R49C` run at the commit of that record or a later one.
+- **Runs, 25 December, 09:06 IST:** `72_unmixed_tune` complete (1,800, at
+  `f83f94f`); `58_pca_retuned` at 6,000 (circuit parts 1/4 and 2/4 done).
 - **Order (record of 24 December, 15:43):** T5AC, S5A, R5FC, L5F, U5F, Z5F; then
   T5CQ and T7AQ with their S, R, L, U, V and Z roles; then the rest.
 - **Closing:** run everything planned, review all results once, test or state as
