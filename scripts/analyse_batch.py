@@ -54,6 +54,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
 sys.path.insert(0, HERE)
 ft = importlib.import_module("13_family_table")
+fs = importlib.import_module("fast_stats")          # the same numbers, faster; every cell checks that (see there)
 
 VQC, MATCHED, SINE, NOCNOT = "quantum_vqc", "matched_param_fullrank", "matched_sine", "quantum_vqc_nocnot"
 BOUNDED, GAIN, SELEM, FOURIER = "matched_bounded", "quantum_vqc_gain", "sine_elementwise", "fourier_rff"
@@ -283,21 +284,32 @@ def load_cells(ctx, sides, regimes, label):
     return cells
 
 
-def stat_diff(cell, idx, ss):
+def aucs(cell, idx, ss):
+    """tag -> AUC per drawn seed, by the original routine."""
     y = cell["y"][idx]
-    a = ft.auc_batch(y, cell["arms"]["a"][ss][:, idx])
-    b = ft.auc_batch(y, cell["arms"]["b"][ss][:, idx])
-    return np.array([ft._nanmean(a - b)])
+    return {t: ft.auc_batch(y, a[ss][:, idx]) for t, a in cell["arms"].items()}
 
 
-def stat_dd(cell, idx, ss):
-    y = cell["y"][idx]
-    A = {t: ft.auc_batch(y, cell["arms"][t][ss][:, idx]) for t in ("a1", "b1", "a0", "b0")}
+# Each statistic is a function of the arms' AUCs, so that the same function serves the original and the fast routine.
+def comb_diff(A):
+    return np.array([ft._nanmean(A["a"] - A["b"])])
+
+
+def comb_dd(A):
     d1, d0 = A["a1"] - A["b1"], A["a0"] - A["b0"]
     return np.array([ft._nanmean(d1), ft._nanmean(d0), ft._nanmean(d1 - d0)])
 
 
+def stat_diff(cell, idx, ss):
+    return comb_diff(aucs(cell, idx, ss))
+
+
+def stat_dd(cell, idx, ss):
+    return comb_dd(aucs(cell, idx, ss))
+
+
 STATS = {"diff": (stat_diff, ("delta",)), "dd": (stat_dd, ("delta_1", "delta_0", "D"))}
+COMB = {"diff": comb_diff, "dd": comb_dd}
 
 
 def cell_job(job):
@@ -307,11 +319,25 @@ def cell_job(job):
     obs = f(cell, np.arange(N), np.arange(S))
     reps = np.full((B, obs.size), np.nan)
     rng = np.random.default_rng(seed)
+    fast, comb = fs.prepare_auc(cell) if stat in COMB else None, COMB.get(stat)
+
+    def quick(idx, ss):
+        return comb({t: q.draw(idx, ss) for t, q in fast.items()})
+
+    if fast and not fs.same(quick(np.arange(N), np.arange(S)), obs):
+        raise RuntimeError(f"{cell['dataset']} n={cell['regime']}: the fast AUC differs from the original - send this")
+    checked = 0
     for b in range(B):
         idx = rng.integers(0, N, N)
         if np.unique(cell["y"][idx]).size < 2:
             continue
-        reps[b] = f(cell, idx, rng.integers(0, S, S))
+        ss = rng.integers(0, S, S)
+        reps[b] = quick(idx, ss) if fast else f(cell, idx, ss)
+        if fast and checked < fs.N_CHECK:
+            checked += 1
+            if not fs.same(reps[b], f(cell, idx, ss)):
+                raise RuntimeError(f"{cell['dataset']} n={cell['regime']}, draw {b}: the fast AUC differs from the "
+                                   f"original - send this")
     return obs, reps
 
 
@@ -335,6 +361,7 @@ def compute(name, cells, stat, B, workers, cache_dir):
     jobs = [(cells[i], stat, B, seeds[i]) for i in todo]
     if jobs:
         if workers > 1:
+            fs.warm()
             with ProcessPoolExecutor(min(workers, len(jobs))) as ex:
                 res = list(ex.map(cell_job, jobs))
         else:
@@ -1295,17 +1322,21 @@ def a55s_cells(ctx, rates, u):
     return load_cells(ctx, sides, (5,), "a55s")
 
 
-def stat_share(cell, idx, ss):
+def comb_share(A):
     """Per setting, then averaged over the settings: readout = unmixed - VQC, deficit = no-CNOT - VQC, and
     half = readout - deficit / 2 (above 0: the readout explains more than half of the deficit)."""
-    y = cell["y"][idx]
-    A = {t: ft._nanmean(ft.auc_batch(y, a[ss][:, idx])) for t, a in cell["arms"].items()}
+    A = {t: ft._nanmean(a) for t, a in A.items()}
     ro = np.array([A[f"um|{x}"] - A[f"vq|{x}"] for x in SETTINGS])
     de = np.array([A[f"nc|{x}"] - A[f"vq|{x}"] for x in SETTINGS])
     ro, de = np.append(ro, ro.mean()), np.append(de, de.mean())
     return np.concatenate([ro, de, ro - de / 2])
 
 
+def stat_share(cell, idx, ss):
+    return comb_share(aucs(cell, idx, ss))
+
+
+COMB["share"] = comb_share
 STATS["share"] = (stat_share, tuple(f"{o}|{x}" for o in ("readout", "deficit", "half") for x in SETTINGS + ("all five",)))
 
 

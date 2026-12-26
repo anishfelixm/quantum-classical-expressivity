@@ -53,6 +53,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
 sys.path.insert(0, HERE)
 
+import fast_stats as fs  # noqa: E402
+
 METRICS = ("sensitivity", "specificity", "balanced_accuracy", "macro_f1", "ece", "brier")
 N_BINS = 15
 DISEASE = {"breastmnist": "malignant", "pneumoniamnist": "pneumonia"}
@@ -128,11 +130,26 @@ def _job(job):
     obs = stat(cell, np.arange(N), np.arange(S))
     reps = np.full((B,) + obs.shape, np.nan)
     rng = np.random.default_rng(seed)
+    fast = {t: fs.FastClinical(cell["y"], cell["arms"][t], cell["dataset"], POS, N_BINS) for t in ("a", "b")}
+
+    def quick(idx, ss):
+        A, B_ = (fast[t].draw(idx, ss, _nanmean) for t in ("a", "b"))
+        return np.stack([_nanmean(A - B_, 0), _nanmean(A, 0), _nanmean(B_, 0)])
+
+    if not fs.same(quick(np.arange(N), np.arange(S)), obs):
+        raise RuntimeError(f"{cell['dataset']} n={cell['regime']}: the fast metrics differ from the original - send this")
+    checked = 0
     for b in range(B):
         idx = rng.integers(0, N, N)
         if np.unique(cell["y"][idx]).size < 2:          # degenerate draw, as in 13_family_table
             continue
-        reps[b] = stat(cell, idx, rng.integers(0, S, S))
+        ss = rng.integers(0, S, S)
+        reps[b] = quick(idx, ss)
+        if checked < fs.N_CHECK:                        # the same numbers, faster: see fast_stats.py
+            checked += 1
+            if not fs.same(reps[b], stat(cell, idx, ss)):
+                raise RuntimeError(f"{cell['dataset']} n={cell['regime']}, draw {b}: the fast metrics differ from the "
+                                   f"original - send this")
     return obs, reps
 
 
