@@ -33,6 +33,12 @@
 - **Analysis roles, 25 December:** a Z role now builds only the unclipped views
   its family reads, and a checked view is kept on Drive (`stage3/views`) as its
   list of links. Time only: no number changes. Z roles use this commit or later.
+- **Faster bootstrap, 26 December** (`scripts/fast_stats.py`): the test images are
+  sorted once instead of in every draw. Same draws, same numbers to the last bit;
+  every cell compares its first draws with the original code and stops if a bit
+  differs. Results already in the cache stay valid.
+- **Result, 26 December:** A-F1 to A-F4 supported, A-F5 holds (`Z5F`, fresh seeds,
+  main setting): no head does better than the VQC and the matched head.
 - **Order (record of 24 December, 15:43):** T5AC, S5A, R5FC, L5F, U5F, Z5F; then
   T5CQ and T7AQ with their S, R, L, U, V and Z roles; then the rest.
 - **Closing:** run everything planned, review all results once, test or state as
