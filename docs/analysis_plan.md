@@ -4732,3 +4732,39 @@ Written after roles `S5C` and `S7A` (both at `f83f94f`), and **before any run** 
 ## Record of 25 December 2026 (14:43 IST): the learning rate selected for the random start, frozen PCA (Amendment 57 A, main setting)
 
 Written after role `S7P` (at `f83f94f`), and **before any run** of `81_start_pca`. `quantum_vqc_uniform` with `pca`: **1**, after two rounds of the edge rule (3e-1, then 1). Validation AUC by rate, 1e-1 / 3e-1 / 1: 0.8608 / 0.8636 / 0.8709, still rising at the last point the plan defines. It is used, reported as "at the end of the extended grid", and joins Amendment 50's list (one rate beyond, 3; validation only). The plain VQC selected the same rate, 1, on this projection, so `R7PQ`'s comparison with it does not mix in a change of rate. No prediction, reading or test changes.
+
+---
+
+## Record of 26 December 2026 (19:55 IST): the random start is extended to the other four settings, and its learning rates (Amendment 57 A, learned projection)
+
+**The rule was met.** Role `Z7A` (at `58d63a0`, output complete at 10:26 IST; exploratory): random start - near-zero start, main setting, is +0.0105 at n = 10 and +0.0128 at n = 20, larger than the 0.01 the plan fixed. So `82_start_ext_tune` and `83_start_ext` run.
+
+Written after role `S7E` (at `58d63a0`), and **before any run** of `83_start_ext`. Tuning complete: 1,440 runs of `82_start_ext_tune`, all at `58d63a0`. Selection as fixed: highest validation AUC averaged over the tuning cells (seeds 90001 to 90005, n = 5, 20, 100, four datasets), with Amendment 33's edge rule.
+
+| Setting | 3e-4 | 1e-3 | 3e-3 | 1e-2 | 3e-2 | 1e-1 | Selected | Plain VQC's rate |
+|---|---|---|---|---|---|---|---|---|
+| E6 | 0.8036 | 0.8227 | 0.8320 | 0.7377 | 0.6398 | 0.5815 | **3e-3** | 3e-3 |
+| E1 | 0.7958 | 0.8740 | 0.9078 | 0.9213 | 0.8761 | 0.7937 | **1e-2** | 1e-2 |
+| E2 | 0.8281 | 0.8459 | 0.8643 | 0.8092 | 0.7200 | 0.6845 | **3e-3** | 3e-3 |
+| E5 | 0.8241 | 0.8526 | 0.8618 | 0.7291 | 0.6663 | 0.6047 | **3e-3** | 1e-3 |
+
+- All four are inside the grid: no edge extension, nothing added to Amendment 50's list.
+- **E5: the two starts selected different rates** (3e-3 random, 1e-3 near zero). Each is used at its own selected rate, as the plan fixes for every arm. So in E5 random start - near-zero start compares two tuned circuits, and a difference there includes the change of rate; this is stated wherever E5's result is given. In the other three settings, as in main, the rate is the same.
+- Best rate per n (sensitivity only): E6 1e-3 at n = 100; E5 1e-3 at n = 20 and 100; otherwise the selected one.
+- Used by role `R7EQ`. No prediction, reading or test changes.
+
+---
+
+## Record of 26 December 2026: prior work found on the products and on the random start (no analysis changed)
+
+Written while `R5CQ` (`75_unmixed`) was running and before any result of `Z5C`. Read through automatic summaries of the paper's text; its numbers are to be checked against the paper before they are quoted.
+
+A. Greene, "Products of Cosines: How the Entangling Layers of Quantum Classifier Heads Shape the CNN Representations Trained Through Them" (October 2026; preprint on the author's site, arkaeyuh.github.io, not peer reviewed; code at github.com/Arkaeyuh/quantcnn). MNIST and CIFAR-10, 8 qubits, 3 to 10 seeds, the network trained through the head. It reports:
+- that near zero angles the CNOTs make each output a product of several inputs, which is Amendment 55's motivation for `quantum_vqc_unmixed`;
+- that the cost follows the number of inputs multiplied and not entanglement as such: an entangling ring of CZ gates costs almost nothing, and a circuit without CNOTs loses accuracy when several qubits are read out together;
+- no detectable change from a random start (3 seeds).
+
+**Consequences, fixed now.**
+- The paper claims neither the product explanation nor "the readout, not entanglement" as new, and cites this work with Plodzien (arXiv:2610.37116) where Amendment 55 B is introduced.
+- Amendment 55 B is described as the converse test: every CNOT is kept and only the measured operators change, on a frozen backbone with few medical images. Its predictions and readings stand as written.
+- Amendment 57 A is not described as the first test of a random start. A difference from Greene's result is discussed with the differences in design (seeds, data size, metric), not called a contradiction.

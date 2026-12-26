@@ -1,6 +1,6 @@
 # Project State
 
-**Updated:** 24 December 2026. This is the handoff document.
+**Updated:** 26 December 2026. This is the handoff document.
 
 ## Now (24 December 2026): Amendment 55 added after a full audit
 
@@ -39,6 +39,15 @@
   differs. Results already in the cache stay valid.
 - **Result, 26 December:** A-F1 to A-F4 supported, A-F5 holds (`Z5F`, fresh seeds,
   main setting): no head does better than the VQC and the matched head.
+- **Random start, other settings (26 December, 19:55 IST):** Z7A met the plan's rule, so
+  `83_start_ext` runs. Rates recorded in the plan (E6 3e-3, E1 1e-2, E2 3e-3, E5
+  3e-3; in E5 the near-zero VQC uses 1e-3). `R7EQ` runs at the commit of that
+  record or a later one.
+- **Runs, 26 December, 19:55 IST:** `73_nohead` complete (8,000) and re-executed
+  identically; `82_start_ext_tune` complete (1,440); `75_unmixed` at about 3,500
+  of 4,000.
+- **Prior work, 26 December:** Greene (October 2026) already explains the CNOT cost
+  by products of inputs. Not ours to claim; recorded in the plan before Z5C.
 - **Order (record of 24 December, 15:43):** T5AC, S5A, R5FC, L5F, U5F, Z5F; then
   T5CQ and T7AQ with their S, R, L, U, V and Z roles; then the rest.
 - **Closing:** run everything planned, review all results once, test or state as
