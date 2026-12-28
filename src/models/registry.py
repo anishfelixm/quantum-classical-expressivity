@@ -53,13 +53,16 @@ ARM_NAMES = ["linear", "mlp", "deep_funnel", "matched_param",
              # Amendment 55 (24 December 2026). A new name: no existing key changes.
              "quantum_vqc_unmixed",
              # Amendment 57 A (24 December 2026). A new name: no existing key changes.
-             "quantum_vqc_uniform"]
+             "quantum_vqc_uniform",
+             # Amendment 59 (28 December 2026). New names: no existing key changes.
+             "quantum_vqc_nocnot_uniform", "quantum_vqc_unmixed_uniform"]
 
 QUANTUM_ARMS = ("quantum_vqc", "quantum_reupload",
                 "quantum_rich", "quantum_rich_padded",
                 "quantum_basic", "quantum_vqc_range1",
                 "quantum_vqc_frozen", "quantum_vqc_nocnot", "quantum_vqc_gain",
-                "quantum_vqc_unmixed", "quantum_vqc_uniform")
+                "quantum_vqc_unmixed", "quantum_vqc_uniform",
+                "quantum_vqc_nocnot_uniform", "quantum_vqc_unmixed_uniform")
 # "pca_scaled": Amendment 39 (13 December 2026); "pca_common": Amendment 45 (17 December
 # 2026). New names, so no existing key changes.
 BOTTLENECK_POLICIES = ("learned", "pca", "random", "pca_scaled", "pca_common")
@@ -581,6 +584,20 @@ def build_arm(arm, d, num_classes, n_layers=2, seed=42,
         head = VQCHead(d, n_layers=n_layers, n_uploads=1,
                        device_name=device_name, diff_method=diff_method,
                        uniform_start=True)
+    elif arm == "quantum_vqc_nocnot_uniform":
+        # Amendment 59. quantum_vqc_nocnot in everything but its starting angles, uniform on [0, 2 pi) as in
+        # quantum_vqc_uniform. WHY: Amendment 57 gave a random start to the VQC only, so its no-CNOT contrast
+        # compared a random start with a near-zero one. The two circuits must be able to start alike: from the same
+        # seed this arm gets the same 24 angles as quantum_vqc_uniform, and only the CNOTs differ.
+        head = VQCHead(d, n_layers=n_layers, n_uploads=1,
+                       device_name=device_name, diff_method=diff_method,
+                       entangle=False, uniform_start=True)
+    elif arm == "quantum_vqc_unmixed_uniform":
+        # Amendment 59. quantum_vqc_unmixed from the same random angles. WHY: its X-strings were chosen to undo the
+        # CNOTs at ZERO angles, so what it showed was shown for a start next to that point only.
+        head = VQCUnmixedHead(d, n_layers=n_layers, n_uploads=1,
+                              device_name=device_name, diff_method=diff_method,
+                              uniform_start=True)
     elif arm == "sine_elementwise":
         # Amendment 47, part 2. The no-CNOT circuit is drawn exactly as
         # quantum_vqc_nocnot draws it (the same random draws, so the bottleneck

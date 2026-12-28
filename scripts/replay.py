@@ -184,7 +184,8 @@ QUANTUM = ("quantum_vqc", "quantum_reupload", "quantum_rich", "quantum_rich_padd
            "quantum_vqc_frozen", "quantum_vqc_nocnot",                 # Amendment 33
            "quantum_vqc_gain",                                         # Amendment 46
            "quantum_vqc_unmixed",                                      # Amendment 55
-           "quantum_vqc_uniform")                                      # Amendment 57
+           "quantum_vqc_uniform",                                      # Amendment 57
+           "quantum_vqc_nocnot_uniform", "quantum_vqc_unmixed_uniform")   # Amendment 59
 SCRIPT_01 = "01_frozen_backbone_ablation.py"
 SOURCES = {ns: SCRIPT_01 for ns in (
     "01_frozen_tuned", "14_readout", "15_dim8", "16_dim16", "17_fulldata", "18_depth",
@@ -201,12 +202,14 @@ SOURCES = {ns: SCRIPT_01 for ns in (
     "60_vqc_gain", "62_sine_elem", "64_bounded",       # Amendments 46, 47, 49 A
     "68_pca_pern", "69_learned_pern",                  # Amendments 52, 53
     "73_nohead", "74_nohead_pca", "75_unmixed", "76_nohead_fresh",    # Amendment 55
-    "79_start", "81_start_pca", "83_start_ext")}                      # Amendment 57
+    "79_start", "81_start_pca", "83_start_ext",                       # Amendment 57
+    "85_like_start", "87_like_start_ext", "88_e5_same_rate", "89_start_fresh")}   # Amendment 59
 BATCH_TUNE = ("57_pca_tune", "59_vqc_gain_tune", "61_sine_elem_tune", "63_bounded_tune",  # 44 B, 46, 47, 49
               "65_rate_probe",                                                       # Amendment 50
               "67_group_rates",                                                      # Amendment 51 B
               "70_nohead_tune", "71_nohead_pca_tune", "72_unmixed_tune",             # Amendment 55
-              "78_start_tune", "80_start_pca_tune", "82_start_ext_tune")             # Amendment 57
+              "78_start_tune", "80_start_pca_tune", "82_start_ext_tune",             # Amendment 57
+              "84_like_start_tune", "86_like_start_ext_tune")                        # Amendment 59
 STAGE3_TUNE = ("45_e1_tune", "47_e2_tune", "49_e5_tune", "51_e6_tune")
 SOURCES.update({"03_robustness_v2": "03_robustness_evaluation.py",
                 "09_lr_selection": "09_lr_selection.py",
@@ -235,7 +238,8 @@ CROSS_DEVICE = {"17_fulldata", "31_entangling_range", "32_squash", "34_lr_inheri
                 "70_nohead_tune", "71_nohead_pca_tune", "72_unmixed_tune",         # Amendment 55
                 "73_nohead", "74_nohead_pca", "75_unmixed", "76_nohead_fresh",
                 "78_start_tune", "79_start", "80_start_pca_tune", "81_start_pca",  # Amendment 57
-                "82_start_ext_tune", "83_start_ext"}
+                "82_start_ext_tune", "83_start_ext",
+                "84_like_start_tune", "86_like_start_ext_tune", "85_like_start", "87_like_start_ext", "88_e5_same_rate", "89_start_fresh"}   # Amendment 59
 
 
 def on_cpu_original(source):

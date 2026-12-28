@@ -86,7 +86,9 @@ SOURCES = ("31_entangling_range", "32_squash", "34_lr_inherited",
            "70_nohead_tune", "71_nohead_pca_tune", "72_unmixed_tune",   # 70-76: Amendment 55
            "73_nohead", "74_nohead_pca", "75_unmixed", "76_nohead_fresh",
            "78_start_tune", "79_start", "80_start_pca_tune",            # 78-83: Amendment 57
-           "81_start_pca", "82_start_ext_tune", "83_start_ext")
+           "81_start_pca", "82_start_ext_tune", "83_start_ext",
+           "84_like_start_tune", "86_like_start_ext_tune",                 # 84-89: Amendment 59
+           "85_like_start", "87_like_start_ext", "88_e5_same_rate", "89_start_fresh")
 NO_PREDICTIONS = ("34_lr_inherited", "35_lr_nosquash",   # tuning runs store none (09_lr_selection.py)
                   "38_lr_fourier_nosquash",
                   "40_reg_tuning", "42_lr_new_arms",     # Amendment 33 tuning runs store none either
@@ -95,7 +97,8 @@ NO_PREDICTIONS = ("34_lr_inherited", "35_lr_nosquash",   # tuning runs store non
                   "63_bounded_tune", "65_rate_probe",                       # Amendment 50 (tuning runs)
                   "67_group_rates",                                         # Amendment 51 B (tuning runs)
                   "70_nohead_tune", "71_nohead_pca_tune", "72_unmixed_tune",   # Amendment 55 (tuning runs)
-                  "78_start_tune", "80_start_pca_tune", "82_start_ext_tune")   # Amendment 57 (tuning runs)
+                  "78_start_tune", "80_start_pca_tune", "82_start_ext_tune",   # Amendment 57 (tuning runs)
+                  "84_like_start_tune", "86_like_start_ext_tune")              # Amendment 59 (tuning runs)
 THRESHOLD = 20.0          # recorders.THRESHOLD, the clip norm of every reported run
 NO_HISTORY = "not compared (no per-epoch history in the record)"
 

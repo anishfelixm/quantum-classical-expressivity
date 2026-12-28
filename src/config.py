@@ -167,6 +167,11 @@ A55_RUN_NS = ("73_nohead", "74_nohead_pca", "75_unmixed", "76_nohead_fresh")
 # 80/81 main, frozen PCA; 82/83 the other settings, learned projection (run only if the plan's rule is met).
 A57_TUNE_NS = ("78_start_tune", "80_start_pca_tune", "82_start_ext_tune")
 A57_RUN_NS = ("79_start", "81_start_pca", "83_start_ext")
+# Amendment 59 (28 December 2026): the circuit without CNOTs and the changed readout from random angles, main (84/85);
+# the circuit without CNOTs in the other settings, only if the plan's rule is met (86/87); the near-zero VQC of E5 at
+# the random start's rate (88); the random-start VQC on the fresh seeds (89).
+A59_TUNE_NS = ("84_like_start_tune", "86_like_start_ext_tune")
+A59_RUN_NS = ("85_like_start", "87_like_start_ext", "88_e5_same_rate", "89_start_fresh")
 A55_LOGREG_NS = "77_logreg"            # logistic regression on the full features (reference)
 
 VQC_LAYERS = 2                 # default depth
@@ -252,6 +257,8 @@ ARM_DISPLAY_NAMES = {
     "quantum_vqc_nocnot":     "VQC (single encoding, no CNOTs)",
     "quantum_vqc_unmixed":    "VQC (single encoding, unmixed readout)",      # Amendment 55
     "quantum_vqc_uniform":    "VQC (single encoding, random start)",         # Amendment 57
+    "quantum_vqc_nocnot_uniform":  "VQC (single encoding, no CNOTs, random start)",         # Amendment 59
+    "quantum_vqc_unmixed_uniform": "VQC (single encoding, unmixed readout, random start)",  # Amendment 59
     "pca_svm":                "PCA + SVM",
 }
 

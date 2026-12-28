@@ -73,7 +73,9 @@ NS = {"a43": "55_rate_n5", "a45": "56_pca_common", "a44t": "57_pca_tune", "a44r"
       "a55a": "73_nohead", "a55b": "74_nohead_pca", "a55c": "75_unmixed", "a55f": "76_nohead_fresh",
       "a55l": "77_logreg",
       "a57at": "78_start_tune", "a57a": "79_start", "a57pt": "80_start_pca_tune", "a57p": "81_start_pca",   # Amendment 57
-      "a57et": "82_start_ext_tune", "a57e": "83_start_ext"}
+      "a57et": "82_start_ext_tune", "a57e": "83_start_ext",
+      "a59at": "84_like_start_tune", "a59a": "85_like_start", "a59et": "86_like_start_ext_tune",                    # Amendment 59
+      "a59e": "87_like_start_ext", "a59r": "88_e5_same_rate", "a59f": "89_start_fresh"}
 NOHEAD, UNMIXED, LOGREG = "linear", "quantum_vqc_unmixed", "logreg"
 LOWRANK = "low_rank"              # Amendment 56: k = 2, the second head with exactly 24 parameters
 NS44 = "44_fresh_seeds"           # Amendment 35 part A: VQC, matched and sine on the fresh seeds, rate 1e-2
@@ -1415,8 +1417,8 @@ START_MARGIN = 0.01               # the size of change that extends the test to 
 A57A_CLAIMS = (("vqc_vs_matched", None, MATCHED, "VQC - matched"), ("nocnot_vs_vqc", NOCNOT, None, "no-CNOT - VQC"),
                ("sine_vs_vqc", SINE, None, "sine - VQC"), ("sinecosine_vs_vqc", FOURIER, None, "sine-cosine - VQC"))
 A57B_CONTRASTS = (("vqc_vs_matched", VQC, MATCHED), ("sine_vs_matched", SINE, MATCHED), ("nocnot_vs_vqc", NOCNOT, VQC),
-                  ("nohead_vs_vqc", NOHEAD, VQC), ("unmixed_vs_vqc", UNMIXED, VQC))
-A57B_MAIN = A57B_CONTRASTS + (("start_vs_vqc", START, VQC),)      # the random start was run in main, same cap
+                  ("nohead_vs_vqc", NOHEAD, VQC), ("unmixed_vs_vqc", UNMIXED, VQC),
+                  ("start_vs_vqc", START, VQC))      # every setting since Amendment 59 (written before any long run)
 
 
 def a57_side(name, arm, rates, u):
@@ -1553,20 +1555,19 @@ def a57b_groups(name, rates, u):
     """Part B: the contrasts at n = 5 with 1,000 epochs (B_ re-executions) beside the recorded 100."""
     if u:
         raise SystemExit("a57b: the long runs exist at the study's clipping only")
-    contrasts = A57B_MAIN if name == "main" else A57B_CONTRASTS
-    side = {a: a57_side(name, a, rates, False) for a in dict.fromkeys(x for _, *ab in contrasts for x in ab)}
+    side = {a: a57_side(name, a, rates, False) for a in dict.fromkeys(x for _, *ab in A57B_CONTRASTS for x in ab)}
 
     def long_(a):
         return "B_" + side[a][0], side[a][1]
     return {f"a57b_{name.lower()}_{tag}": (
                 f"{name}: {tag.replace('_vs_', ' - ')}, n = 5; delta_1 1,000 epochs, delta_0 100 (recorded), D", "dd",
                 {"a1": long_(a), "b1": long_(b), "a0": side[a], "b0": side[b]}, (5,))
-            for tag, a, b in contrasts}
+            for tag, a, b in A57B_CONTRASTS}
 
 
 def a57b_evaluate(name, rows):
     ev = {}
-    for tag, _, _ in A57B_MAIN:
+    for tag, _, _ in A57B_CONTRASTS:
         d1, d0, D = (get(rows, f"a57b_{name.lower()}_{tag}", o) for o in ("delta_1", "delta_0", "D"))
         if not (d1 and d0 and D):
             continue
@@ -1578,6 +1579,185 @@ def a57b_evaluate(name, rows):
         if tag == "nocnot_vs_vqc":
             ev[f"{name} {tag}"]["P57-B"] = "HOLDS" if same else "FAILS"
     return ev
+
+
+# ================================================================== Amendment 59
+NOCNOT_U, UNMIXED_U = "quantum_vqc_nocnot_uniform", "quantum_vqc_unmixed_uniform"
+A59_FRESH = (("S-F1", "nohead_vs_start", 5), ("S-F2", "nohead_vs_start", 100), ("S-F3", "start", 20),
+             ("S-F4", "start_vs_matched", 20))
+CONFIRMATORY = {"a55f": "confirmatory family of 4, Amendment 55", "a59f": "confirmatory family of 4, Amendment 59"}
+
+
+def a59_side(name, arm, rates, u):
+    """The random-start circuits of Amendment 59, or any arm a57_side knows."""
+    if arm in (NOCNOT_U, UNMIXED_U):
+        if arm == UNMIXED_U and name != "main":
+            raise SystemExit("the changed readout from a random start was run in the main setting only")
+        t, r = ("a59at", "a59a") if name == "main" else ("a59et", "a59e")
+        return view(NS[r], u), want(arm, rates.batch(NS[t], name, arm),
+                                    setting("main", cache=True) if name == "main" else setting(name))
+    return a57_side(name, arm, rates, u)
+
+
+def a59_arms(name):
+    a = (("nocnot", NOCNOT_U, NOCNOT, "no-CNOT"), ("unmixed", UNMIXED_U, UNMIXED, "changed readout"))
+    return a if name == "main" else a[:1]
+
+
+def a59a_groups(name, rates, u):
+    """Part A: each circuit against itself with the two starts; against the VQC with BOTH circuits random
+    (delta_1) and both near zero (delta_0); and no head against it with either start."""
+    vq1, vq0, nh = (a59_side(name, x, rates, u) for x in (START, VQC, NOHEAD))
+    pre, lab, g = f"a59a_{name.lower()}", "delta_1 both random starts, delta_0 both near-zero starts, D", {}
+    side = {t: (a59_side(name, new, rates, u), a59_side(name, old, rates, u)) for t, new, old, _ in a59_arms(name)}
+    for t, _, _, txt in a59_arms(name):
+        s1, s0 = side[t]
+        g[f"{pre}_{t}_start"] = (f"{name}: {txt}, random start - near-zero start", "diff", {"a": s1, "b": s0}, REGIMES)
+        g[f"{pre}_{t}_vs_vqc"] = (f"{name}: {txt} - VQC; {lab}", "dd", {"a1": s1, "b1": vq1, "a0": s0, "b0": vq0}, REGIMES)
+        g[f"{pre}_nohead_vs_{t}"] = (f"{name}: no head - {txt}; delta_1 random start, delta_0 near-zero start, D", "dd",
+                                     {"a1": nh, "b1": s1, "a0": nh, "b0": s0}, REGIMES)
+    if name == "main":
+        (n1, n0), (m1, m0) = side["nocnot"], side["unmixed"]
+        g[f"{pre}_nocnot_vs_unmixed"] = (f"{name}: no-CNOT - changed readout; {lab}", "dd",
+                                         {"a1": n1, "b1": m1, "a0": n0, "b0": m0}, REGIMES)
+    return g
+
+
+def a59a_evaluate(name, rows):
+    pre, ev = f"a59a_{name.lower()}", {}
+    s5, size = get(rows, f"{pre}_nocnot_start", "delta"), start_size(rows, f"{pre}_nocnot_start")
+    if s5 and size:
+        ev[f"{name} no-CNOT, random - near-zero start"] = {"n=5": s5, **size}
+        if name == "main":
+            ev[f"{name} no-CNOT, random - near-zero start"]["P59-A1"] = "HOLDS" if s5["ci_hi"] < 0 else "FAILS"
+            yes = bool(size["moves_more_than_0.01_at_n"])
+            ev["extension"] = {"extend": yes, "reading": (
+                "the starting angles move the circuit without CNOTs by more than 0.01 AUC: run T9EQ, S9E, R9EQ (the other "
+                "four settings)" if yes else
+                "no change above 0.01 AUC at any n: the other settings are not run (the plan's rule)")}
+    c5 = get(rows, f"{pre}_nocnot_vs_vqc", "delta_1")
+    if c5:
+        ev[f"{name} no-CNOT - VQC, both from random starts, n=5"] = {
+            "contrast": c5, "P59-A2" if name == "main" else "P59-A5": "HOLDS" if c5["ci_lo"] > 0 else "FAILS"}
+    u5 = get(rows, f"{pre}_unmixed_vs_vqc", "D")
+    if u5:
+        ev[f"{name} changed readout - VQC, n=5: gain from random starts - gain from near-zero starts"] = {
+            "D": u5, "P59-A3": "HOLDS" if u5["ci_hi"] < 0 else "FAILS"}
+    tags = [x for t, _, _, _ in a59_arms(name) for x in (f"{t}_vs_vqc", f"nohead_vs_{t}")]
+    ev.update(start_readings(rows, pre, tags + (["nocnot_vs_unmixed"] if name == "main" else [])))
+    return ev
+
+
+def a59s_sides(rates, u):
+    """n = 5, main: the three circuits from both starts, six sides on common draws."""
+    arms = {"random": (UNMIXED_U, START, NOCNOT_U), "near zero": (UNMIXED, VQC, NOCNOT)}
+    return {f"{t}|{st}": a59_side("main", a, rates, u) for st, xs in arms.items() for t, a in zip(("um", "vq", "nc"), xs)}
+
+
+STARTS = ("random", "near zero")
+
+
+def comb_share2(A):
+    """Per start: readout = changed readout - VQC, deficit = no-CNOT - VQC, half = readout - deficit / 2."""
+    A = {t: ft._nanmean(a) for t, a in A.items()}
+    ro = np.array([A[f"um|{x}"] - A[f"vq|{x}"] for x in STARTS])
+    de = np.array([A[f"nc|{x}"] - A[f"vq|{x}"] for x in STARTS])
+    return np.concatenate([ro, de, ro - de / 2])
+
+
+COMB["share2"] = comb_share2
+STATS["share2"] = (lambda cell, idx, ss: comb_share2(aucs(cell, idx, ss)),
+                   tuple(f"{o}|{x}" for o in ("readout", "deficit", "half") for x in STARTS))
+
+
+def a59s_evaluate(obs, reps, B):
+    o, r = ft._nanmean(np.stack(obs), 0), ft._nanmean(np.stack(reps), 0)
+    k, ev = len(STARTS), {}
+    for i, x in enumerate(STARTS):
+        ro, de, ha = (ft.ci_p(o[j * k + i], r[:, j * k + i], B) for j in range(3))
+        rem = ft.ci_p(o[k + i] - o[i], r[:, k + i] - r[:, i], B)
+        e = {"readout (changed readout - VQC)": ro, "deficit (no-CNOT - VQC)": de, "readout - deficit/2": ha,
+             "remaining (no-CNOT - changed readout)": rem, "reading": share_reading(ro, de, ha, rem)}
+        if x == "random":
+            e["P59-A4"] = "HOLDS" if de["ci_lo"] > 0 and ha["ci_hi"] < 0 else "FAILS"
+        if de["ci_lo"] > 0:
+            q = r[:, i] / r[:, k + i]
+            e["share explained"] = f"{o[i] / o[k + i]:.2f} [{np.nanquantile(q, .025):.2f}, {np.nanquantile(q, .975):.2f}]"
+        ev[x] = e
+    e = {}
+    for j, t in enumerate(("readout", "deficit")):
+        e[f"{t}: random - near zero"] = ft.ci_p(o[j * k] - o[j * k + 1], r[:, j * k] - r[:, j * k + 1], B)
+    ev["random against near zero"] = e
+    return ev
+
+
+def a59r_groups(name, rates, u):
+    """Part C, E5: Amendment 57's comparison split into the start (both at the random start's rate) and the rate."""
+    if name != "E5":
+        raise SystemExit("a59r: E5 only, the one setting where the two starts selected different rates")
+    new, old = a57_side(name, START, rates, u), a57_side(name, VQC, rates, u)
+    same = view(NS["a59r"], u), want(VQC, rates.batch(NS["a57et"], name, START), setting(name))
+    nh = a57_side(name, NOHEAD, rates, u)
+    return {"a59r_e5_start": ("E5: VQC, random start - near-zero start, both at the random start's rate", "diff",
+                              {"a": new, "b": same}, REGIMES),
+            "a59r_e5_rate": ("E5: near-zero VQC, the random start's rate - its own rate", "diff",
+                             {"a": same, "b": old}, REGIMES),
+            "a59r_e5_nohead": ("E5: no head - near-zero VQC at the random start's rate", "diff",
+                               {"a": nh, "b": same}, REGIMES)}
+
+
+def a59r_check(ctx, rates):
+    """n = 5 of 88_e5_same_rate repeats Amendment 43's E5 runs of the VQC (55_rate_n5): the same configuration recorded
+    by another commit must give the same test AUC to the last bit. Returns (runs compared, runs that differ)."""
+    side = want(VQC, rates.batch(NS["a57et"], "E5", START), setting("E5"))
+    if not ctx.shards.load_all(NS["a43"]):                    # R43Q has not run yet
+        return 0, 0
+    x, y = pick(ctx, NS["a59r"], side, 5), pick(ctx, NS["a43"], side, 5)
+    pairs = [(x[d][s], y[d][s]) for d in x for s in x[d] if d in y and s in y[d]]
+    return len(pairs), sum(any(p["metrics"][m] != q["metrics"][m] for m in ("auc", "macro_f1")) for p, q in pairs)
+
+
+def a59r_evaluate(name, rows):
+    ev = {}
+    for n in REGIMES:
+        s, r = (get(rows, f"a59r_e5_{t}", "delta", n=n) for t in ("start", "rate"))
+        if s and r:
+            ev[f"E5 n={n}"] = {"start, same rate": s, "rate, same start": r, "reading": (
+                ("an effect of the starting angles is shown at the same rate" if excludes0(s) else
+                 "no effect of the starting angles is shown at the same rate")
+                + ("; an effect of the rate is shown" if excludes0(r) else "; no effect of the rate is shown"))}
+            if n == 100:
+                ev[f"E5 n={n}"]["P59-C"] = "FAILS" if s["ci_hi"] < 0 else "HOLDS"
+    return ev
+
+
+def a59f_groups(name, rates, u):
+    """Part B: the random-start VQC on the fresh seeds, main setting: the confirmatory part."""
+    if name != "main":
+        raise SystemExit("a59f: the fresh seeds exist in the main setting only")
+    S, seeds = setting("main", cache=True), fresh_seeds()
+
+    def old(arm):
+        if arm in (NOHEAD, LOWRANK):
+            return view(NS["a55f"], u), want(arm, rates.batch(NS["a55at"], "main", arm), S, seeds=seeds)
+        return view(NS44, u), want(arm, MAIN_RATE, S, seeds=seeds)
+    new = view(NS["a59f"], u), want(START, rates.batch(NS["a57at"], "main", START), S, seeds=seeds)
+    return {f"a59f_main_{t}": (f"fresh seeds: {lab}", "diff", {"a": a, "b": b}, REGIMES) for t, lab, a, b in (
+        ("start", "VQC, random start - near-zero start", new, old(VQC)),
+        ("nohead_vs_start", "no head - random-start VQC", old(NOHEAD), new),
+        ("start_vs_matched", "random-start VQC - matched", new, old(MATCHED)),
+        ("start_vs_lowrank", "random-start VQC - low-rank k = 2", new, old(LOWRANK)))}
+
+
+def a59f_evaluate(rows):
+    got = [(k, get(rows, f"a59f_main_{tag}", "delta", n=n)) for k, tag, n in A59_FRESH]
+    if any(r is None for _, r in got):
+        return {}
+    adj = ft.benjamini_hochberg([r["p"] for _, r in got], len(got))
+    return {k: {"contrast": r, "p_adj_family_of_4": float(a),
+                "verdict": "SUPPORTED" if r["estimate"] > 0 and r["ci_lo"] > 0 and a < 0.05 else "NOT SUPPORTED"}
+            for (k, r), a in zip(got, adj)}
+
 
 
 # ================================================================== clinical metrics (descriptive)
@@ -1624,7 +1804,8 @@ def clinical_family(ctx, groups, B, workers, cache_dir):
 FAMILIES = {"a43": a43_groups, "a44a": a44a_groups, "a44r": a44r_groups, "a45": a45_groups, "a46p1": a46p1_groups,
             "a46p3": a46p3_groups, "a47": a47_groups, "a49a": a49a_groups, "a52": a52_groups,
             "a53": a53_groups, "a55a": a55a_groups, "a55b": a55b_groups, "a55c": a55c_groups, "a55f": a55f_groups,
-            "a57a": a57a_groups, "a57p": a57p_groups, "a57c": a57c_groups, "a57b": a57b_groups}
+            "a57a": a57a_groups, "a57p": a57p_groups, "a57c": a57c_groups, "a57b": a57b_groups,
+            "a59a": a59a_groups, "a59r": a59r_groups, "a59f": a59f_groups}
 
 
 def views_of(family, name, rates):
@@ -1636,6 +1817,8 @@ def views_of(family, name, rates):
         for st in SETTINGS:
             out |= set(views_of("a55c", st, rates))
         return sorted(out)
+    if family == "a59s":
+        return sorted({ns[2:] for ns, _ in a59s_sides(rates, True).values()})
     groups = FAMILIES[family](name, rates, True)
     return sorted({ns[2:] for _, _, sides, _ in groups.values() for ns, _ in sides.values() if ns.startswith("X_")})
 
@@ -1643,7 +1826,7 @@ def views_of(family, name, rates):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--family", required=True,
-                    choices=sorted(FAMILIES) + ["a44b", "a44c", "a49b", "a52t", "a53t", "a55s"])
+                    choices=sorted(FAMILIES) + ["a44b", "a44c", "a49b", "a52t", "a53t", "a55s", "a59s"])
     ap.add_argument("--setting", default=None, choices=SETTINGS)
     ap.add_argument("--selection-dir", required=True)
     ap.add_argument("--cache-dir", default=None)
@@ -1669,7 +1852,8 @@ def main():
     if args.B != ft.B_DEFAULT:
         print(f"!!! B={args.B}: TESTING ONLY - do not quote these numbers !!!")
     head = f"{args.family}{' ' + args.setting if args.setting else ''}{' WITHOUT CLIPPING' if args.unclipped else ''}"
-    print(f"AMENDMENTS 43-49 | {head} | B={args.B} | sha={ctx.config.git_sha()[:8]} (exploratory)", flush=True)
+    print(f"AMENDMENTS 43-49 | {head} | B={args.B} | sha={ctx.config.git_sha()[:8]} "
+          f"({CONFIRMATORY.get(args.family, 'exploratory')})", flush=True)
 
     result = {"family": args.family, "setting": args.setting, "B": args.B, "git_sha": ctx.config.git_sha(),
               "unclipped": args.unclipped}
@@ -1710,6 +1894,14 @@ def main():
         ev = a55s_evaluate(*compute("a55s", cells, "share", args.B, args.workers, args.cache_dir), args.B)
         result["evaluation"] = ev
         print("\na55s: DOES THE READOUT EXPLAIN THE DEFICIT? n = 5 (B-P3, Amendment 58; exploratory)")
+        for x, e in ev.items():
+            print(f"{x}: " + json.dumps({k: (show(v) if isinstance(v, dict) else v) for k, v in e.items()}))
+    elif args.family == "a59s":
+        args.cache_dir = args.cache_dir or os.path.join(root, "batch_stats_cache")
+        cells = load_cells(ctx, a59s_sides(rates, args.unclipped), (5,), "a59s")
+        ev = a59s_evaluate(*compute("a59s", cells, "share2", args.B, args.workers, args.cache_dir), args.B)
+        result["evaluation"] = ev
+        print("\na59s: DOES THE READOUT EXPLAIN THE DEFICIT FROM EITHER START? main, n = 5 (Amendment 59; exploratory)")
         for x, e in ev.items():
             print(f"{x}: " + json.dumps({k: (show(v) if isinstance(v, dict) else v) for k, v in e.items()}))
     elif args.family == "a49b":
@@ -1755,13 +1947,23 @@ def main():
             ev = {"a55a": a55a_evaluate, "a55b": a55b_evaluate, "a55c": a55c_evaluate}[args.family](args.setting, rows)
         elif args.family == "a55f":
             ev = a55f_evaluate(rows)
+        elif args.family == "a59f":
+            ev = a59f_evaluate(rows)
+        elif args.family in ("a59a", "a59r"):
+            ev = {"a59a": a59a_evaluate, "a59r": a59r_evaluate}[args.family](args.setting, rows)
+            if args.family == "a59r" and not args.unclipped:
+                k, bad = a59r_check(ctx, rates)
+                ev["n=5 against 55_rate_n5 (the same configuration, another commit)"] = {
+                    "runs_compared": k, "runs_that_differ": bad,
+                    "note": "R43Q has not run: Z9R again after it" if not k else
+                            "identical" if not bad else "STOP: send this output"}
         elif args.family == "a57p":
             ev = a57p_evaluate(rows)
         elif args.family in ("a57a", "a57b", "a57c"):
             ev = {"a57a": a57a_evaluate, "a57b": a57b_evaluate, "a57c": a57c_evaluate}[args.family](args.setting, rows)
         result["evaluation"] = ev
         print("\n" + "=" * 78 + f"\n{args.family} {args.setting}: PREDICTIONS AND READINGS "
-              f"({'confirmatory family of 4, Amendment 55' if args.family == 'a55f' else 'exploratory'})\n" + "=" * 78)
+              f"({CONFIRMATORY.get(args.family, 'exploratory')})\n" + "=" * 78)
         for key, e in ev.items():
             print(f"{key}: " + json.dumps({k: (show(v) if isinstance(v, dict) and "ci_lo" in v else v)
                                            for k, v in e.items()}))

@@ -74,7 +74,10 @@ TUNING = {"57_pca_tune": {"settings": SETTINGS, "main": "bank"},
           # Amendment 57 (24 December 2026, before any probe run); 82 exists only if its extension rule was met
           "78_start_tune": {"settings": ("main",), "main": "cache"},
           "80_start_pca_tune": {"settings": ("main",), "main": "bank"},
-          "82_start_ext_tune": {"settings": E_SETTINGS, "main": None, "optional": True}}
+          "82_start_ext_tune": {"settings": E_SETTINGS, "main": None, "optional": True},
+          # Amendment 59 (28 December 2026, before any probe run); 86 exists only if its extension rule was met
+          "84_like_start_tune": {"settings": ("main",), "main": "cache"},
+          "86_like_start_ext_tune": {"settings": E_SETTINGS, "main": None, "optional": True}}
 # One point beyond each end of the grid the plan defines (record of 22 December 2026).
 BEYOND = {"1e+00": 3.0, "3e-05": 1e-5}
 TUNE_SEEDS = (90001, 90002, 90003, 90004, 90005)

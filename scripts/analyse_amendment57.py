@@ -7,10 +7,15 @@ WHY. Amendments 19 and 20 checked the cap in the main setting only. The other se
 rates up to ten times lower, and at n = 5 an epoch is one or two optimisation steps, so a run could stop before it
 has converged. If the arms differ in how much they lose, a contrast at 100 epochs is partly about training time.
 
-WHAT. Per setting, for the six learned-projection arms of the paper's main contrasts (in main also the random-start
-VQC of part A), n = 5: the share of the 160 recorded runs whose validation-selected epoch is among the last 10 of
-the 100 (Amendment 51 A's measure). A setting is LISTED if any arm's share is >= 25%. In a listed setting ALL its arms are run again with 1,000 epochs, so every
-contrast compares arms with the same budget: lengthening only the arm that needed it would favour it.
+WHAT. Per setting, for the learned-projection arms of the paper's main contrasts, n = 5: the share of the 160 recorded
+runs whose validation-selected epoch is among the last 10 of the 100 (Amendment 51 A's measure). A setting is LISTED if
+the share of any arm that Amendment 57 named for it is >= 25%. In a listed setting ALL its arms are run again with
+1,000 epochs, so every contrast compares arms with the same budget: lengthening only the arm that needed it would favour
+it.
+
+AMENDMENT 59 (28 December 2026, before this script was first run). The random-start VQC now has runs in every setting,
+so it is in every setting's table and is lengthened with the others wherever a setting is listed. It does not decide a
+listing outside main: the rule stays the one fixed on 24 December. Where it alone reaches 25%, that is printed.
 
 OUTPUT. artifacts/batch_a57t.json: the table, the listed settings, and the units to re-execute (namespace, the
 commit that recorded it, arm, dataset, and the exact run names), read by roles C7BQ and C7BC.
@@ -26,12 +31,12 @@ sys.path.insert(0, os.path.join(HERE, "..", "src"))
 sys.path.insert(0, HERE)
 ab = importlib.import_module("analyse_batch")
 a51 = importlib.import_module("analyse_amendment51")
-ARMS = (ab.VQC, ab.MATCHED, ab.SINE, ab.NOCNOT, ab.NOHEAD, ab.UNMIXED)
+ARMS = (ab.VQC, ab.MATCHED, ab.SINE, ab.NOCNOT, ab.NOHEAD, ab.UNMIXED, ab.START)
 
 
-def arms_of(name):
-    """The random-start VQC (part A) joins in the main setting, where it is run in any case."""
-    return ARMS + ((ab.START,) if name == "main" else ())
+def decides(name, arm):
+    """Amendment 57's own list of arms: the random start decides a listing in the main setting only."""
+    return arm != ab.START or name == "main"
 
 
 RUNS = 4 * 40
@@ -50,10 +55,10 @@ def share_at_end(records):
 
 
 def build(ctx, rates, settings=ab.SETTINGS):
-    table, units, listed = [], [], []
+    table, units, listed, start_only = [], [], [], []
     for name in settings:
         here = []
-        for arm in arms_of(name):
+        for arm in ARMS:
             ns, pred = ab.a57_side(name, arm, rates, False)
             picked = ab.pick(ctx, ns, pred, 5)
             recs = [r for d in sorted(picked) for _, r in sorted(picked[d].items())]
@@ -66,10 +71,13 @@ def build(ctx, rates, settings=ab.SETTINGS):
                     ctx.shards.shard_name(ns, **r["keys"]))
             here += [{"setting": name, "arm": arm, "namespace": ns, "sha": sha, "dataset": d, "names": names}
                      for (sha, d), names in sorted(by.items())]
-        if any(e["share_at_end"] >= a51.BINDS for e in table if e["setting"] == name):
+        over = [e["arm"] for e in table if e["setting"] == name and e["share_at_end"] >= a51.BINDS]
+        if any(decides(name, arm) for arm in over):
             listed.append(name)
             units += here
-    return {"table": table, "listed": listed, "units": units}
+        elif over:
+            start_only.append(name)
+    return {"table": table, "listed": listed, "random_start_only": start_only, "units": units}
 
 
 def main():
@@ -86,6 +94,8 @@ def main():
               + ("   <-- >= 25%" if e["share_at_end"] >= a51.BINDS else ""))
     print(f"LISTED (all its arms run again with 1,000 epochs): {res['listed'] or 'none'}; "
           f"{sum(len(u['names']) for u in res['units'])} runs")
+    if res["random_start_only"]:
+        print(f"NOT LISTED, but the random-start VQC alone reaches 25%: {res['random_start_only']} (reported as open)")
     out = os.path.join(root, "batch_a57t.json")
     with open(out, "w") as f:
         json.dump(res, f, indent=1)

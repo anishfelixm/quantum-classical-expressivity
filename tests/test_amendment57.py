@@ -190,7 +190,7 @@ def test_part_c(tmp_path):
 def test_part_b_sides_and_readings():
     for name in ab.SETTINGS:
         g = ab.a57b_groups(name, _Rates(), False)
-        assert len(g) == (6 if name == "main" else 5)
+        assert len(g) == 6                                       # Amendment 59: the random start in every setting
         for _, stat, s, reg in g.values():
             assert stat == "dd" and reg == (5,)
             assert s["a1"] == ("B_" + s["a0"][0], s["a0"][1]) and s["b1"] == ("B_" + s["b0"][0], s["b0"][1])
@@ -206,7 +206,7 @@ def test_part_b_sides_and_readings():
     assert ev["P57-B"] == "FAILS" and ev["reading"].startswith("not resolved")
 
 
-@pytest.mark.parametrize("late,arms", [("E5", 6), ("main", 7)])
+@pytest.mark.parametrize("late,arms", [("E5", 7), ("main", 7)])
 def test_list_takes_every_arm_of_a_listed_setting(monkeypatch, late, arms):
     def fake_pick(ctx, ns, pred, n):
         arm, end = pred
@@ -217,7 +217,7 @@ def test_list_takes_every_arm_of_a_listed_setting(monkeypatch, late, arms):
     ctx = types.SimpleNamespace(shards=types.SimpleNamespace(shard_name=lambda ns, **k: f"{ns}{k}"))
     r = a57.build(ctx, None)
     assert r["listed"] == [late] and {u["setting"] for u in r["units"]} == {late}
-    assert {u["arm"] for u in r["units"]} == set(a57.arms_of(late)) and sum(len(u["names"]) for u in r["units"]) == arms * 160
+    assert {u["arm"] for u in r["units"]} == set(a57.ARMS) and sum(len(u["names"]) for u in r["units"]) == arms * 160
 
 
 # ------------------------------------------------------------------ the probe and the notebook
