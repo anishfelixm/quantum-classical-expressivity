@@ -15,7 +15,8 @@ it.
 
 AMENDMENT 59 (28 December 2026, before this script was first run). The random-start VQC now has runs in every setting,
 so it is in every setting's table and is lengthened with the others wherever a setting is listed. It does not decide a
-listing outside main: the rule stays the one fixed on 24 December. Where it alone reaches 25%, that is printed.
+listing outside main: the rule stays the one fixed on 24 December. Where it alone reaches 25%, that is printed, and
+analyse_amendment60.py (Amendment 60 C) lists the setting.
 
 OUTPUT. artifacts/batch_a57t.json: the table, the listed settings, and the units to re-execute (namespace, the
 commit that recorded it, arm, dataset, and the exact run names), read by roles C7BQ and C7BC.
@@ -54,23 +55,29 @@ def share_at_end(records):
     return sum(out) / len(out)
 
 
+def arm_units(ctx, rates, name, arm):
+    """One arm's 160 recorded runs at n = 5: the share at the end of the cap, and the units to re-execute."""
+    ns, pred = ab.a59_side(name, arm, rates, False)
+    picked = ab.pick(ctx, ns, pred, 5)
+    recs = [r for d in sorted(picked) for _, r in sorted(picked[d].items())]
+    if len(recs) != RUNS:
+        raise SystemExit(f"{name} {arm}: {len(recs)} of {RUNS} runs at n = 5 in {ns} - finish its roles first")
+    by = {}
+    for r in recs:
+        by.setdefault((str(r["git_sha"])[:8], r["keys"]["dataset"]), []).append(ctx.shards.shard_name(ns, **r["keys"]))
+    return {"namespace": ns, "share_at_end": share_at_end(recs),
+            "units": [{"setting": name, "arm": arm, "namespace": ns, "sha": sha, "dataset": d, "names": names}
+                      for (sha, d), names in sorted(by.items())]}
+
+
 def build(ctx, rates, settings=ab.SETTINGS):
     table, units, listed, start_only = [], [], [], []
     for name in settings:
         here = []
         for arm in ARMS:
-            ns, pred = ab.a57_side(name, arm, rates, False)
-            picked = ab.pick(ctx, ns, pred, 5)
-            recs = [r for d in sorted(picked) for _, r in sorted(picked[d].items())]
-            if len(recs) != RUNS:
-                raise SystemExit(f"{name} {arm}: {len(recs)} of {RUNS} runs at n = 5 in {ns} - finish its roles first")
-            table.append({"setting": name, "arm": arm, "namespace": ns, "share_at_end": share_at_end(recs)})
-            by = {}
-            for r in recs:
-                by.setdefault((str(r["git_sha"])[:8], r["keys"]["dataset"]), []).append(
-                    ctx.shards.shard_name(ns, **r["keys"]))
-            here += [{"setting": name, "arm": arm, "namespace": ns, "sha": sha, "dataset": d, "names": names}
-                     for (sha, d), names in sorted(by.items())]
+            g = arm_units(ctx, rates, name, arm)
+            table.append({"setting": name, "arm": arm, "namespace": g["namespace"], "share_at_end": g["share_at_end"]})
+            here += g["units"]
         over = [e["arm"] for e in table if e["setting"] == name and e["share_at_end"] >= a51.BINDS]
         if any(decides(name, arm) for arm in over):
             listed.append(name)
@@ -95,7 +102,7 @@ def main():
     print(f"LISTED (all its arms run again with 1,000 epochs): {res['listed'] or 'none'}; "
           f"{sum(len(u['names']) for u in res['units'])} runs")
     if res["random_start_only"]:
-        print(f"NOT LISTED, but the random-start VQC alone reaches 25%: {res['random_start_only']} (reported as open)")
+        print(f"NOT LISTED, but the random-start VQC alone reaches 25%: {res['random_start_only']} (role Z9T lists it)")
     out = os.path.join(root, "batch_a57t.json")
     with open(out, "w") as f:
         json.dump(res, f, indent=1)

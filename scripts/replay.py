@@ -203,7 +203,8 @@ SOURCES = {ns: SCRIPT_01 for ns in (
     "68_pca_pern", "69_learned_pern",                  # Amendments 52, 53
     "73_nohead", "74_nohead_pca", "75_unmixed", "76_nohead_fresh",    # Amendment 55
     "79_start", "81_start_pca", "83_start_ext",                       # Amendment 57
-    "85_like_start", "87_like_start_ext", "88_e5_same_rate", "89_start_fresh")}   # Amendment 59
+    "85_like_start", "87_like_start_ext", "88_e5_same_rate", "89_start_fresh",   # Amendment 59
+    "90_e1_fresh")}                                                   # Amendment 60
 BATCH_TUNE = ("57_pca_tune", "59_vqc_gain_tune", "61_sine_elem_tune", "63_bounded_tune",  # 44 B, 46, 47, 49
               "65_rate_probe",                                                       # Amendment 50
               "67_group_rates",                                                      # Amendment 51 B
@@ -239,7 +240,8 @@ CROSS_DEVICE = {"17_fulldata", "31_entangling_range", "32_squash", "34_lr_inheri
                 "73_nohead", "74_nohead_pca", "75_unmixed", "76_nohead_fresh",
                 "78_start_tune", "79_start", "80_start_pca_tune", "81_start_pca",  # Amendment 57
                 "82_start_ext_tune", "83_start_ext",
-                "84_like_start_tune", "86_like_start_ext_tune", "85_like_start", "87_like_start_ext", "88_e5_same_rate", "89_start_fresh"}   # Amendment 59
+                "84_like_start_tune", "86_like_start_ext_tune", "85_like_start", "87_like_start_ext", "88_e5_same_rate", "89_start_fresh",   # Amendment 59
+                "90_e1_fresh"}                                                     # Amendment 60
 
 
 def on_cpu_original(source):

@@ -122,19 +122,19 @@ def test_part_a_sides(u):
     assert s["a1"] is s["a0"] and s["a1"][0] == v + "73_nohead" and s["b1"][0] == v + "85_like_start"
     S = config.STAGE3_SETTINGS["E2"]
     g = ab.a59a_groups("E2", _Rates(), u)
-    assert list(g) == ["a59a_e2_nocnot_start", "a59a_e2_nocnot_vs_vqc", "a59a_e2_nohead_vs_nocnot"]
+    assert list(g) == [k.replace("main", "e2") for k in ab.a59a_groups("main", _Rates(), u)]
     s = g["a59a_e2_nocnot_vs_vqc"][2]
     assert (s["a1"][0], s["b1"][0]) == (v + "87_like_start_ext", v + "83_start_ext")
     assert s["a1"][1](dict(MAIN, arm=ab.NOCNOT_U, bb=S["backbone"], img=S["imgsize"])) and not s["a1"][1](dict(MAIN, arm=ab.NOCNOT_U))
-    with pytest.raises(SystemExit):
-        ab.a59_side("E2", ab.UNMIXED_U, _Rates(), u)
+    ns, f = ab.a59_side("E2", ab.UNMIXED_U, _Rates(), u)                         # Amendment 60
+    assert ns == v + "87_like_start_ext" and f(dict(MAIN, arm=ab.UNMIXED_U, bb=S["backbone"], img=S["imgsize"]))
 
 
-@pytest.mark.parametrize("moves,extend", [({5: -.0101}, True), ({100: .012}, True), ({5: -.0099, 20: .0099}, False)])
-def test_the_rule_for_the_other_settings(moves, extend):
-    rows = [_row("a59a_main_nocnot_start", n, moves.get(n, .001), -.02, .02) for n in ab.REGIMES]
-    assert ab.a59a_evaluate("main", rows)["extension"]["extend"] is extend
-    assert "extension" not in ab.a59a_evaluate("E1", [dict(r, analysis="a59a_e1_nocnot_start") for r in rows])
+def test_no_rule_for_the_other_settings():
+    """Amendment 60: both circuits run in every setting, so nothing is decided by the main setting's result."""
+    rows = [_row("a59a_main_nocnot_start", n, -.02, -.03, -.01) for n in ab.REGIMES]
+    ev = ab.a59a_evaluate("main", rows)
+    assert "extension" not in ev and ev["main no-CNOT, random - near-zero start"]["moves_more_than_0.01_at_n"] == list(ab.REGIMES)
     assert ab.a59a_evaluate("main", rows[:-1]) == {}
 
 
@@ -148,8 +148,9 @@ def test_predictions():
     flat = {k: v for e in ev.values() for k, v in e.items() if k.startswith("P59")}
     assert flat == {"P59-A1": "HOLDS", "P59-A2": "HOLDS", "P59-A3": "FAILS"}
     assert ev["a59a_main nocnot_vs_vqc n=5"]["reading"] == "same verdict; its size changes with the starting angles"
-    ev = ab.a59a_evaluate("E6", [dict(r, analysis=r["analysis"].replace("main", "e6")) for r in rows if "unmixed" not in r["analysis"]])
+    ev = ab.a59a_evaluate("E6", [dict(r, analysis=r["analysis"].replace("main", "e6")) for r in rows])
     assert {k for e in ev.values() for k in e if k.startswith("P59")} == {"P59-A5"}
+    assert {k for e in ev.values() for k in e if k.startswith("P60")} == {"P60-B"}
 
 
 def test_share_from_either_start():
@@ -239,7 +240,7 @@ def test_the_random_start_is_lengthened_but_lists_only_main(monkeypatch, late_ar
         arm, end = pred
         return {d: {s: {"keys": {"dataset": d, "seed": s, "arm": arm}, "git_sha": "abcdef1234", "epochs_run": 100,
                         "best_epoch": 95 if (end and s % 4 == 0) else 40} for s in range(40)} for d in config.DATASETS}
-    monkeypatch.setattr(ab, "a57_side", lambda name, arm, r, u: (f"ns_{name}", (arm, name == late and arm == late_arm)))
+    monkeypatch.setattr(ab, "a59_side", lambda name, arm, r, u: (f"ns_{name}", (arm, name == late and arm == late_arm)))
     monkeypatch.setattr(ab, "pick", fake_pick)
     ctx = types.SimpleNamespace(shards=types.SimpleNamespace(shard_name=lambda ns, **k: f"{ns}{k}"))
     r = a57.build(ctx, None)
@@ -256,14 +257,14 @@ def test_notebook_roles():
     for j in ("9A", "9E"):
         for r in (f"T{j}Q", f"S{j}", f"R{j}Q", f"L{j}T", f"U{j}T", f"L{j}", f"U{j}", f"V{j}", f"Z{j}"):
             assert r in g["ROLES"], r
-    for r in ("R9RQ", "L9R", "U9R", "Z9R", "R9FQ", "L9F", "U9F", "Z9F"):
+    for r in ("R9RQ", "L9R", "U9R", "Z9R", "R9FQ", "L9F", "U9F", "Z9F", "R9GQ", "R9GC", "L9G", "U9G", "Z9G"):
         assert r in g["ROLES"] and (r in g["ANY_CPU"]) == (r[0] == "Z"), r
     assert {"R9FQ", "L9F", "U9F"} <= g["FRESH_ROLES"] and "R9RQ" not in g["FRESH_ROLES"]
     assert len(g["ROLES"]) == len(set(g["ROLES"]))
     assert tuple(g["TUNE"][j]["ns"] for j in ("9A", "9E")) == config.A59_TUNE_NS
     assert tuple(g["RUNS"][j] for j in ("9A", "9E", "9R", "9F")) == config.A59_RUN_NS
     c8 = "".join(nb["cells"][8]["source"])
-    assert c8.index('extension_met("a59a", "Z9A")') < c8.index('if ROLE[0] == "T":')
+    assert 'if ROLE[1:3] == "9E"' not in c8                                       # Amendment 60: no rule left to meet
     h = {}
     i = c8.index("def short(arm):")
     exec(c8[i:c8.index("\ndef ", i + 1)], h)

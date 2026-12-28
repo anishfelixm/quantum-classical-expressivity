@@ -212,7 +212,7 @@ def test_list_takes_every_arm_of_a_listed_setting(monkeypatch, late, arms):
         arm, end = pred
         return {d: {s: {"keys": {"dataset": d, "seed": s, "arm": arm}, "git_sha": "abcdef1234", "epochs_run": 100,
                         "best_epoch": 95 if (end and s % 4 == 0) else 40} for s in range(40)} for d in config.DATASETS}
-    monkeypatch.setattr(ab, "a57_side", lambda name, arm, r, u: (f"ns_{name}", (arm, name == late and arm == ab.VQC)))
+    monkeypatch.setattr(ab, "a59_side", lambda name, arm, r, u: (f"ns_{name}", (arm, name == late and arm == ab.VQC)))
     monkeypatch.setattr(ab, "pick", fake_pick)
     ctx = types.SimpleNamespace(shards=types.SimpleNamespace(shard_name=lambda ns, **k: f"{ns}{k}"))
     r = a57.build(ctx, None)
@@ -254,5 +254,5 @@ def test_notebook_roles():
     assert tuple(g["TUNE"][j]["ns"] for j in ("7A", "7P", "7E")) == config.A57_TUNE_NS
     assert tuple(g["RUNS"][j] for j in ("7A", "7P", "7E")) == config.A57_RUN_NS
     c8 = "".join(nb["cells"][8]["source"])
-    assert c8.index('ROLE[:3] == "C7B"') < c8.index('elif ROLE[0] == "C"')
+    assert c8.index('ROLE[:3] in ("C7B", "C9B")') < c8.index('elif ROLE[0] == "C"')
     assert c8.index("    extension_met()") < c8.index('if ROLE[0] == "T":')      # checked before anything can train

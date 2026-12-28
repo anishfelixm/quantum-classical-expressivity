@@ -168,10 +168,12 @@ A55_RUN_NS = ("73_nohead", "74_nohead_pca", "75_unmixed", "76_nohead_fresh")
 A57_TUNE_NS = ("78_start_tune", "80_start_pca_tune", "82_start_ext_tune")
 A57_RUN_NS = ("79_start", "81_start_pca", "83_start_ext")
 # Amendment 59 (28 December 2026): the circuit without CNOTs and the changed readout from random angles, main (84/85);
-# the circuit without CNOTs in the other settings, only if the plan's rule is met (86/87); the near-zero VQC of E5 at
+# the same in the other settings (86/87; Amendment 60); the near-zero VQC of E5 at
 # the random start's rate (88); the random-start VQC on the fresh seeds (89).
 A59_TUNE_NS = ("84_like_start_tune", "86_like_start_ext_tune")
 A59_RUN_NS = ("85_like_start", "87_like_start_ext", "88_e5_same_rate", "89_start_fresh")
+# Amendment 60 (29 December 2026): 86/87 hold the changed readout too and run in any case; E1 on the fresh seeds (90).
+A60_RUN_NS = ("90_e1_fresh",)
 A55_LOGREG_NS = "77_logreg"            # logistic regression on the full features (reference)
 
 VQC_LAYERS = 2                 # default depth
