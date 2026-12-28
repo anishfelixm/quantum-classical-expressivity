@@ -4768,3 +4768,88 @@ A. Greene, "Products of Cosines: How the Entangling Layers of Quantum Classifier
 - The paper claims neither the product explanation nor "the readout, not entanglement" as new, and cites this work with Plodzien (arXiv:2610.37116) where Amendment 55 B is introduced.
 - Amendment 55 B is described as the converse test: every CNOT is kept and only the measured operators change, on a frozen backbone with few medical images. Its predictions and readings stand as written.
 - Amendment 57 A is not described as the first test of a random start. A difference from Greene's result is discussed with the differences in design (seeds, data size, metric), not called a contradiction.
+
+---
+
+## Amendment 59 — written 28 December 2026: the circuits compared from the same start, the random start on fresh seeds, and one confound in E5
+
+Written **before any run below**, and after the results of `Z7A`, `Z7E`, `Z5C` and `Z5F`, which prompted it.
+
+**What the results left open.** Amendment 57 A gave a random start to the VQC only. Its "Limits, stated" said that the no-CNOT and changed-readout circuits keep the near-zero start and that a like-for-like comparison needs a new amendment. This is it. Four questions can be asked of the results as they stand:
+1. "The circuit without CNOTs beats the VQC with either start" was shown only with **the VQC's** start varied. The no-CNOT circuit always started near zero, its best case (below).
+2. "The changed readout explains the VQC's deficit" (Amendment 55 B, n = 5: 0.95 [0.84, 1.03] of it in the main setting, 0.99 [0.97, 1.02] averaged over the five) was shown only from the near-zero start, the point for which that readout was chosen.
+3. Every result with a random start is exploratory, on the confirmatory seeds.
+4. In E5 the two starts selected different rates (3e-3 random, 1e-3 near zero). There random start - near-zero start was +0.0191, +0.0136, +0.0094, -0.0038 and -0.0108 at n = 5 to 100, and the change of rate is part of each number.
+
+**Simulation, no training** (200 draws of the angles, 4,000 simulated Gaussian latents through the study's tanh; it reproduces Amendment 57's 0.7% and 23%). Share of the variance of the inputs that a linear classifier recovers from the four outputs:
+
+| Circuit | Near-zero start | Random start |
+|---|---|---|
+| VQC | 0.007 | 0.228 |
+| No CNOTs | 0.983 | 0.682 |
+| Changed readout | 0.984 | 0.364 |
+
+So the near-zero start favours the two controls and the random start favours the VQC. With both circuits random the distance to the VQC shrinks from 0.976 to 0.454 (no CNOTs) and from 0.977 to 0.136 (changed readout).
+
+### Part A: the other two circuits from random angles (exploratory)
+
+**Arms.** `quantum_vqc_nocnot_uniform` and `quantum_vqc_unmixed_uniform`: the no-CNOT and changed-readout circuits in everything but their 24 starting angles, uniform on [0, 2 pi) as in `quantum_vqc_uniform`. For each seed the three random-start circuits get the **same** 24 angles, and the projection, the classifier and the batches start as in every other arm. Each arm's rate is tuned by the study's protocol, edge rule included.
+
+**Runs.** Main setting, learned projection, 40 confirmatory seeds, n = 5 to 100, four datasets: `84_like_start_tune`, `85_like_start`. **The no-CNOT circuit in the other four settings** (`86_like_start_ext_tune`, `87_like_start_ext`) **only if** in the main setting the point estimate of its random start - near-zero start is larger than 0.01 AUC in size at any n (Amendment 57's rule; role `Z9A` applies it and the roles for these settings refuse to start unless it is met).
+
+**Analyses** (`Z9A`, `Z9E`; the batch's statistics, recorded and without clipping, every n).
+- Random start - near-zero start, each circuit.
+- No CNOTs - VQC, changed readout - VQC and no CNOTs - changed readout: both circuits from random angles (delta_1) beside both from near zero (delta_0), and their difference D, on the same draws. Reading: Amendment 58's table.
+- No head - each circuit, with either start. Amendment 55 A's readings for each start.
+- Main setting, n = 5: the share of the VQC's deficit that the readout explains, from either start, on common draws (Amendment 58's B-P3 statistic and readings; family `a59s`).
+
+**Predictions** (basis: the simulation; all at n = 5).
+- **P59-A1:** no CNOTs, random start - near-zero start < 0 (main).
+- **P59-A2:** no CNOTs - VQC > 0 with both from random angles (main).
+- **P59-A3:** the changed readout gains less over the VQC from random angles than from near zero: D < 0 (main).
+- **P59-A4:** from random angles the readout explains **less** than half of the deficit: (changed readout - VQC) - (no CNOTs - VQC)/2 < 0, with a deficit above 0 (main).
+- **P59-A5:** as P59-A2, in each other setting, if run.
+
+Each holds if its 95% interval lies wholly on the predicted side. **What follows if they fail:** if P59-A2 fails, the paper limits "the circuit without CNOTs does better" to the near-zero start. Whatever P59-A3 and P59-A4 give, the paper's sentence on the readout names the start it was tested from.
+
+### Part B: the random-start VQC on the fresh seeds (confirmatory)
+
+`89_start_fresh`: `quantum_vqc_uniform` on the 40 fresh seeds of Amendment 35 (70001 to 70040), main setting, learned projection, every n, at the rate `S7A` selected (1e-2). No rate is tuned again. Compared with `44_fresh_seeds` (VQC, matched) and `76_nohead_fresh` (no head, low-rank).
+
+**The family** (four one-directional claims, Benjamini-Hochberg over the four, 5%). A claim is supported if its estimate is above 0, its 95% interval is above 0 and its adjusted p is below 0.05. Role `Z9F`.
+
+| | Claim | Estimate on the confirmatory seeds (exploratory) |
+|---|---|---|
+| S-F1 | no head - random-start VQC > 0 at n = 5 | main: not computed yet (`Z7C`); above 0 in all four other settings |
+| S-F2 | no head - random-start VQC > 0 at n = 100 | main: not computed yet (`Z7C`); above 0 in all four other settings |
+| S-F3 | random start - near-zero start > 0 at n = 20 | +0.0128 |
+| S-F4 | random-start VQC - matched > 0 at n = 20 | +0.0091 |
+
+**Disclosed.** (a) The four claims were chosen after seeing these estimates; S-F3's n is the one with the largest estimate, so a smaller value is to be expected here. (b) The other arms' results on the fresh seeds are already known (`Z5F`); only the random-start VQC is new. (c) The fresh seeds are new draws from the same training images with the same test images (record of 24 December). All other sizes, and random-start VQC - low-rank, are reported beside the family as descriptions. No fresh-seed test is made of the random-start VQC's lead in E1; it stays exploratory and is reported so.
+
+### Part C: E5 with one rate for both starts (exploratory)
+
+`88_e5_same_rate`: the near-zero VQC of E5 at 3e-3, the random start's rate, 40 confirmatory seeds, every n. Role `Z9R`, at every n:
+- random start - near-zero start, both at 3e-3: the start alone;
+- near-zero VQC at 3e-3 - at 1e-3: the rate alone;
+- no head - near-zero VQC at 3e-3.
+
+**P59-C** (n = 100): the interval of random start - near-zero start at one rate is not wholly below 0, that is, E5's -0.0108 is not shown to come from the start. The reported comparison (each arm at its own selected rate) stays the study's; this one stands beside it. At n = 5 these are Amendment 43's E5 runs again (`55_rate_n5`), recorded by another commit: `Z9R` compares the 160 pairs, and any difference stops the analysis.
+
+### Part D: the epoch check and the random start (a change to Amendment 57 B, before `Z7T` has run)
+
+The random-start VQC is in every setting's table of `Z7T`, and in a listed setting its n = 5 runs are lengthened with the others; `Z7B` then also gives random start - VQC there. **Which settings are listed is still decided by the arms Amendment 57 named** (the random start in the main setting only). If the random start alone reaches 25% in an unlisted setting, the script prints it and the paper says that its budget there is unchecked.
+
+### Limits, stated
+
+- Two starts are compared, not every possible one.
+- The matched head, and every other classical head, has one start: its library default.
+- The changed readout from random angles is run in the main setting only.
+- The two new arms are not part of the epoch check.
+- With a frozen PCA projection only the VQC has a random start.
+
+**What does not change.** No reported result, selection or verdict. Until `Z9A` is read, the paper says that the circuit without CNOTs did better than the VQC with the VQC started from either point and the no-CNOT circuit started near zero.
+
+**Cost** (measured rates, re-execution included): about 24 session-hours, and about 28 more if the rule of Part A is met. Amendment 50's probe covers the new selections, so `P50Q` and `P50C` also wait for `S9A` (and for `S9E` if it runs). The cut order of Amendment 55 stands.
+
+**Approved** by the PI on 28 December 2026: the no-CNOT circuit from random angles with its 0.01 rule, the fresh-seed test and E5's rate at 23:30 IST; the changed readout from random angles and Part D between 23:30 and 23:33 IST. The predictions, the four claims of Part B and the listing rule of Part D were written after those answers; committing this text is the PI's approval of them.

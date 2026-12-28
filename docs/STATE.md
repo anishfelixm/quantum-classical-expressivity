@@ -1,6 +1,22 @@
 # Project State
 
-**Updated:** 26 December 2026. This is the handoff document.
+**Updated:** 28 December 2026. This is the handoff document.
+
+## Now (28 December 2026): Amendment 59, the circuits from the same start
+
+- **Why:** only the VQC had a random start. In a simulation the near-zero start
+  favours the no-CNOT and changed-readout circuits, and the random start the VQC.
+- **Part A** (main): both circuits from random angles. `T9AQ`, `S9A`, `R9AQ`,
+  `L9AT`/`U9AT`, `L9A`/`U9A`, `V9A`, `Z9A`. The other settings (9E roles, no-CNOT
+  only) run only if `Z9A` says so.
+- **Part B** (fresh seeds, confirmatory, four claims): `R9FQ`, `L9F`, `U9F`, `Z9F`.
+- **Part C** (E5, one rate for both starts): `R9RQ`, `L9R`, `U9R`, `Z9R`.
+- **Part D:** the random start joins the epoch check in every listed setting.
+  `Z7T`, `C7BQ`, `C7BC`, `Z7B`, `P50Q`, `P50C`, `Z50` and `Z54` need Amendment
+  59's code commit or a later one. `P50Q`/`P50C` also wait for `S9A`.
+- Namespaces: 84, 86 (tuning); 85, 87, 88, 89 (runs).
+- **Done since 26 December:** `Z7E` (exploratory), `Z5C`, `R44Q` (12,000), and the
+  re-executions of `75_unmixed` and `83_start_ext`. Running: `L44`.
 
 ## Now (24 December 2026): Amendment 55 added after a full audit
 
