@@ -61,3 +61,20 @@ def test_files_are_read_side_by_side(nb):
     t = time.time()
     assert nb["in_parallel"](lambda x: (time.sleep(.05), x)[1], list(range(64)), "x") == list(range(64))
     assert time.time() - t < 1.6                                                       # one by one: 3.2 s
+
+
+def test_warm_reads_a_linked_folder_once(nb, tmp_path):
+    """The analyses open files through links in the artifact folder; a folder is read once, wherever its link leads."""
+    seen, art = [], tmp_path / "art" / "predictions"
+    nb["in_parallel"] = lambda fn, paths, what, workers=32: seen.append(([fn(p) for p in paths], len(paths), what))
+    drive = tmp_path / "predictions" / "53_x"
+    drive.mkdir(parents=True)
+    art.mkdir(parents=True)
+    for i in range(5):
+        (drive / f"{i}.npz").write_bytes(b"x" * 10)
+    os.symlink(drive, art / "53_x")
+    nb["warm"]("predictions/53_x", str(tmp_path / "art"))
+    nb["warm"]("predictions/53_x")
+    assert [n for _, n, _ in seen] == [5]
+    nb["warm"]("predictions/none", str(tmp_path / "art"))                              # nothing there: nothing to do
+    assert sum(n for _, n, _ in seen) == 5

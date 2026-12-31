@@ -57,7 +57,7 @@ def _cell(tmp, built):
     i, j = s.index("    VIEWD = "), s.index("    def fam(family")
     src = "\n".join(l[4:] for l in s[i:j].split("\n")).replace("/content/drive/", str(tmp) + "/drive/")
     g = {"os": os, "json": json, "shutil": shutil, "OUT": str(tmp / "drive"), "ART": str(tmp / "art"), "PY": "python",
-         "SELD": "sel", "ROLE": "Zx"}
+         "SELD": "sel", "ROLE": "Zx", "warm": lambda folder, root=None: None}      # reading ahead changes no value
 
     def sh(cmd, log=None):
         if "--list-views" in cmd:
