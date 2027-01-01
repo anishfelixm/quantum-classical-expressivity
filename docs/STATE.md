@@ -1,6 +1,16 @@
 # Project State
 
-**Updated:** 29 December 2026. This is the handoff document.
+**Updated:** 2 January 2027. This is the handoff document.
+
+## Now (2 January 2027): the last rates are recorded
+
+- **Rates** of the random-start circuits (`S9A`, `S9E`) and of the no-head model on
+  a frozen projection (`S5B`): recorded in the plan (2 January, 00:15 IST). `R9AQ`,
+  `R9EQ` and `R5BC` run at the commit of that record. `P50Q` and `P50C` can start.
+- **Done since 30 December:** `L46`, `U46`, `U47`, `K5L`, `T9AQ`, `T9EQ`, `T5BC`,
+  `R9FQ`, `L9F`, `U9F`, `R9RQ`. `Z9F` (fresh seeds, confirmatory) can run.
+- `Z46A`: main results of all five settings saved; its gain rebuild still needs E2
+  and E5.
 
 ## Now (28 December 2026): Amendment 59, the circuits from the same start
 

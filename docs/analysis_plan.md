@@ -4907,3 +4907,50 @@ Two starts are compared, not every possible one; the classical heads have one st
 **Cost** (measured rates, re-execution included). Part A: about 56 session-hours, 28 of which Amendment 59 already allowed for under its rule. Part B: about 11. Part C: a few, only if a setting is listed. `P50Q` and `P50C` wait for `S9A` and `S9E`. The cut order of Amendment 55 stands.
 
 **Approved.** The three tests: asked for by the PI on 29 December 2026 at 00:19 IST. The design (both rules changed above, the claims, the predictions and the readings) was written after that; committing this text is the PI's approval of it.
+
+---
+
+## Record of 2 January 2027 (00:15 IST): the learning rates selected for the random-start circuits (Amendments 59 A and 60 A) and for the no-head model on a frozen projection (Amendment 55 A)
+
+Written after roles `S9A`, `S9E` and `S5B` (all at `27a0836`, the commit of their tuning), and **before any run** of `85_like_start`, `87_like_start_ext` or `74_nohead_pca`. Tuning complete: 720 runs of `84_like_start_tune`, 2,880 of `86_like_start_ext_tune`, 7,200 of `71_nohead_pca_tune` (1,800 of them edge extensions). Selection as fixed: highest validation AUC averaged over the tuning cells (seeds 90001 to 90005, n = 5, 20, 100, four datasets), with Amendment 33's edge rule.
+
+**The circuits from random angles, learned projection.** The last two columns are the rates already in use: the same circuit from near zero, and the VQC from random angles.
+
+| Setting | Arm | 3e-4 | 1e-3 | 3e-3 | 1e-2 | 3e-2 | 1e-1 | Selected | Near-zero start | Random-start VQC |
+|---|---|---|---|---|---|---|---|---|---|---|
+| main | `quantum_vqc_nocnot_uniform` | 0.7486 | 0.8423 | 0.8824 | 0.8984 | 0.8805 | 0.7666 | **1e-2** | 1e-2 | 1e-2 |
+| main | `quantum_vqc_unmixed_uniform` | 0.7685 | 0.8378 | 0.8758 | 0.8887 | 0.8473 | 0.7535 | **1e-2** | 1e-2 | 1e-2 |
+| E6 | `quantum_vqc_nocnot_uniform` | 0.8328 | 0.8528 | 0.8502 | 0.7677 | 0.6605 | 0.6101 | **1e-3** | 3e-3 | 3e-3 |
+| E6 | `quantum_vqc_unmixed_uniform` | 0.8105 | 0.8406 | 0.8450 | 0.7508 | 0.6545 | 0.6122 | **3e-3** | 3e-3 | 3e-3 |
+| E1 | `quantum_vqc_nocnot_uniform` | 0.7727 | 0.8726 | 0.9150 | 0.9262 | 0.9107 | 0.7668 | **1e-2** | 1e-2 | 1e-2 |
+| E1 | `quantum_vqc_unmixed_uniform` | 0.7937 | 0.8703 | 0.9088 | 0.9223 | 0.8841 | 0.7504 | **1e-2** | 1e-2 | 1e-2 |
+| E2 | `quantum_vqc_nocnot_uniform` | 0.8764 | 0.8977 | 0.9045 | 0.8571 | 0.7336 | 0.6891 | **3e-3** | 3e-3 | 3e-3 |
+| E2 | `quantum_vqc_unmixed_uniform` | 0.8353 | 0.8537 | 0.8595 | 0.7878 | 0.7381 | 0.6736 | **3e-3** | 3e-3 | 3e-3 |
+| E5 | `quantum_vqc_nocnot_uniform` | 0.8597 | 0.8899 | 0.8786 | 0.7690 | 0.6442 | 0.6104 | **1e-3** | 1e-3 | 3e-3 |
+| E5 | `quantum_vqc_unmixed_uniform` | 0.8439 | 0.8665 | 0.8728 | 0.7546 | 0.6421 | 0.5906 | **3e-3** | 1e-3 | 3e-3 |
+
+- All ten are inside the grid: no edge extension, nothing added to Amendment 50's list.
+- **In E6 and E5 some comparisons include a change of rate**, because every arm is used at its own selected rate, as the plan fixes. This is stated wherever these results are given:
+  - E6, no CNOTs: 1e-3 from random angles, 3e-3 from near zero; the other two random-start circuits use 3e-3. So its random start - near-zero start, and its difference from either of the other two with random angles, include the change. A near tie: validation AUC 0.8528 at 1e-3 and 0.8502 at 3e-3.
+  - E5, no CNOTs: 1e-3 from both starts; the other two random-start circuits use 3e-3. So its difference from either of them with random angles includes the change.
+  - E5, changed readout: 3e-3 from random angles, 1e-3 from near zero. So its random start - near-zero start includes the change; its difference from the random-start VQC does not.
+  - The share of the VQC's deficit that the readout explains, from random angles (`a60s`), uses the no-CNOT circuit, so its rows for E6 and E5 include the change too. Its rows for main, E1 and E2 do not, and are shown beside the average over the five.
+- In the main setting, E1 and E2 all the circuits compared use one rate, whatever their start.
+- Used by roles `R9AQ` and `R9EQ`.
+
+**No head, frozen projection.** Selected rate, and validation AUC at 1e-1 / 3e-1 / 1.
+
+| Setting | `pca` | `pca_scaled` | `pca_common` |
+|---|---|---|---|
+| main | **1** (0.8511 / 0.8566 / 0.8574) | **1** (0.8504 / 0.8556 / 0.8570) | **1** (0.8498 / 0.8533 / 0.8557) |
+| E6 | **1** (0.7936 / 0.7972 / 0.7992) | **1** (0.8302 / 0.8322 / 0.8344) | **1** (0.8305 / 0.8312 / 0.8324) |
+| E1 | **1** (0.8704 / 0.8711 / 0.8733) | **1** (0.8631 / 0.8680 / 0.8732) | **1** (0.8627 / 0.8670 / 0.8713) |
+| E2 | **3e-1** (0.8431 / 0.8442 / 0.8431) | **1** (0.8657 / 0.8689 / 0.8712) | **3e-1** (0.8665 / 0.8701 / 0.8684) |
+| E5 | **1** (0.8869 / 0.8917 / 0.8923) | **3e-1** (0.8989 / 0.9017 / 0.8999) | **3e-1** (0.8981 / 0.9021 / 0.8993) |
+
+- **Edge extensions.** All 15 labels: two rounds (3e-1, then 1).
+- **End of the grid.** 11 of the 15 selected 1, the last point the plan defines: all three projections in main, E6 and E1, `pca_scaled` in E2 and `pca` in E5. Each is used, reported as "at the end of the extended grid", and joins Amendment 50's list (one rate beyond, 3; validation only). From 3e-1 to 1 these gain 0.0006 to 0.0052 in validation AUC.
+- **Amendment 50's list is now complete:** 27 labels, the 15 VQC labels of Amendment 44 B, the random start with `pca` (record of 25 December) and these 11. Every selection that `P50Q` and `P50C` wait for exists.
+- Used by role `R5BC`.
+
+No prediction, reading or test changes.
